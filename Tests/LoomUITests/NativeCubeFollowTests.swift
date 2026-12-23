@@ -1,5 +1,6 @@
 #if DEBUG || LOOM_TEST_CLOCK
 import AppKit
+import LoomCoreAnimation
 import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
@@ -145,7 +146,7 @@ final class NativeCubeFollowTests: XCTestCase {
     }
 
     func testSettleShowsOnlyExactCubePosesOnTheCubeCurveFrameByFrame() throws {
-        let steps = CGFloat(LoomCubeTurn.samples)
+        let steps = CGFloat(LoomCubeTurnTrack.samples)
         for framesPerSecond in [60, 120, 240, 97] {
             let (view, clock, pages) = try host(framesPerSecond: framesPerSecond)
             let a = try XCTUnwrap(pages["page:a"]?.layer), b = try XCTUnwrap(pages["page:b"]?.layer)

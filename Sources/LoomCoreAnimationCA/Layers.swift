@@ -1,6 +1,7 @@
 import Foundation
 import LoomCore
 import LoomCoreAnimation
+import LoomGeometry
 import QuartzCore
 
 public enum LoomPlainLayer {
@@ -362,5 +363,53 @@ public struct LoomSnapshotLayer {
         ctx.translateBy(x: -layer.bounds.minX, y: -layer.bounds.minY)
         layer.render(in: ctx)
         ctx.restoreGState()
+    }
+}
+
+package enum LoomCubeTurn {
+    package static let key = "loom.cube"
+    package static let fadeKey = "loom.cubeFade"
+
+    package static func place(_ layer: CALayer, transform: LoomTransform3D, opacity: Float) {
+        let transform = CATransform3D(transform)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if !CATransform3DEqualToTransform(layer.transform, transform) { layer.transform = transform }
+        if layer.opacity != opacity { layer.opacity = opacity }
+        CATransaction.commit()
+    }
+
+    package static func settle(_ layer: CALayer, from: CGFloat, to: CGFloat, fade: (from: Float, to: Float), pose: (CGFloat) -> LoomTransform3D) {
+        layer.add(turn(from: from, to: to, pose: pose), forKey: key)
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = fade.from
+        opacity.toValue = fade.to
+        opacity.duration = LoomCubeTurnTrack.duration
+        opacity.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(opacity, forKey: fadeKey)
+    }
+
+    package static func cancel(_ layer: CALayer) {
+        layer.removeAnimation(forKey: key)
+        layer.removeAnimation(forKey: fadeKey)
+    }
+
+    package static func end(_ layer: CALayer) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        cancel(layer)
+        layer.transform = CATransform3DIdentity
+        layer.opacity = 1
+        CATransaction.commit()
+    }
+
+    private static func turn(from: CGFloat, to: CGFloat, pose: (CGFloat) -> LoomTransform3D) -> CAKeyframeAnimation {
+        let track = LoomCubeTurnTrack(from: from, to: to)
+        let turn = CAKeyframeAnimation(keyPath: "transform")
+        turn.values = track.progress.map { NSValue(caTransform3D: CATransform3D(pose($0))) }
+        turn.keyTimes = track.keyTimes.map { NSNumber(value: $0) }
+        turn.calculationMode = .discrete
+        turn.duration = LoomCubeTurnTrack.duration
+        return turn
     }
 }
