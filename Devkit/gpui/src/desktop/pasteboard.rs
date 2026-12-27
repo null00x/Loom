@@ -9,7 +9,10 @@ use std::{
 };
 
 mod wayland;
+mod window;
 mod x11;
+
+pub use window::follow;
 
 const PATIENCE: Duration = Duration::from_secs(2);
 const TRANSFER_TIME: Duration = Duration::from_secs(30);
@@ -122,7 +125,7 @@ pub(super) fn keep() {
 #[ffi_export]
 pub fn loom_pasteboard_connect(changed: extern "C" fn(char_p::Raw)) -> bool {
     let changes = Changes(changed);
-    let found = || wayland::connect(changes).or_else(|| x11::connect(changes));
+    let found = || wayland::connect(changes).or_else(|| x11::connect(changes)).or_else(|| window::connect(changes));
     CLIPBOARD.get().is_some() || found().is_some_and(|clipboard| CLIPBOARD.set(clipboard).is_ok())
 }
 
