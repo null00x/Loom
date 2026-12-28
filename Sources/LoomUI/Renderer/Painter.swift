@@ -2053,7 +2053,14 @@ public final class Painter {
     private func draw(_ parts: [LayerPart], of e: Element, _ c: Canvas, at origin: CGPoint, _ visible: Area) {
         for part in parts {
             if part.dust != nil || part.document != nil { spoil() }
-            if part.draw(on: c, at: origin, in: window, time: time, embed: { _ = embed?($0, e, $1, $2, Radii(), $1.t.area($2).shared(visible)) }) { again(Dust.frame) }
+            if let step = part.step {
+                let time = time, window = window
+                if refused({ elapsed in
+                    let moves = step(elapsed)
+                    _ = part.draw(on: c, at: origin, in: window, time: time) { _, _, _ in }
+                    return moves ? 1.0 / 60 : nil
+                }) != nil { _ = step(-1) }
+            } else if part.draw(on: c, at: origin, in: window, time: time, embed: { _ = embed?($0, e, $1, $2, Radii(), $1.t.area($2).shared(visible)) }) { again(Dust.frame) }
         }
     }
 

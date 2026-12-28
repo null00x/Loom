@@ -81,12 +81,31 @@ open class SimpleLayer: LoomHostLayer {
             if contents == nil { enlarged = nil }
             bump()
             let time = LoomHostMotion.now(), isSlow = time - pictured >= Self.shortestShared
-            pictured = time
+            (moves, pictured) = (time - pictured < Self.patience, time)
+            if time - stepped < Self.patience, let picture, picture.pointSize(scale: 1) == steppedSize { didChangeContents?(); return }
             if !isSlow || !isInHierarchy || LoomWindowFrames.driving(movesIn)?.brings({ [weak self] in self?.redraw() }) != true { redraw() }
             didChangeContents?()
         }
     }
     private static let shortestShared = 0.015
+    private static let patience = 0.25
+    private var moves = false
+    private var stepped = -Double.infinity
+    private var tries = (count: 0, last: 0.0)
+    private var steppedSize = CGSize.zero
+
+    public func step(after elapsed: Double) -> LoomPixelImage? {
+        let time = LoomHostMotion.now()
+        if elapsed > 0 || time - tries.last > 1 { tries.count = 0 }
+        guard elapsed >= 0, let picture, runs == nil, moves, time - pictured < Self.patience, tries.count < 3 else {
+            stepped = -.infinity
+            return nil
+        }
+        if elapsed == 0 { tries = (tries.count + 1, time) }
+        (stepped, steppedSize) = (time, picture.pointSize(scale: 1))
+        return picture
+    }
+
     private var pictured = -Double.infinity
     public var didChangeContents: (() -> Void)?
     public var contentsFade: LoomContentsFade? { runs?.pose.arrival }
