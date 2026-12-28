@@ -70,6 +70,22 @@ public struct Expr: Hashable {
         set { setFieldInfo(whole: wholeDeps, fields: newValue) }
     }
 
+    func picked(from slots: [Value]) -> [Value] {
+        guard let fieldInfo else { return depSet.picked(from: slots) }
+        var picked = slots.indices.map { fieldInfo.whole.contains($0) ? slots[$0] : .null }
+        for field in fieldInfo.fields where slots.indices.contains(field.slot) && !fieldInfo.whole.contains(field.slot) {
+            guard case let .record(record) = slots[field.slot] else {
+                picked[field.slot] = slots[field.slot]
+                continue
+            }
+            var part = LoomRecord()
+            if case let .record(earlier) = picked[field.slot] { part = earlier }
+            part[field.name] = record[field.name]
+            picked[field.slot] = .record(part)
+        }
+        return picked
+    }
+
     private mutating func setFieldInfo(whole: SlotSet, fields: [SlotField]) {
         fieldInfo = whole == depSet && fields.isEmpty ? nil : ExprFieldDeps(whole: whole, fields: fields)
     }

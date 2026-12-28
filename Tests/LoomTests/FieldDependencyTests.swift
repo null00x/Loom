@@ -140,6 +140,47 @@ final class FieldDependencyTests: XCTestCase {
         }
     }
 
+    func testAnExpressionGetsOnlyTheFieldsItReads() {
+        var exprs = [
+            Expr(code: [.slot(0), .field("width"), .shortCircuit(.coalesce, 4), .slot(1)]),
+            Expr(code: [.apply(0, 0), .slot(0), .field("height"), .binary(.add)]),
+            Expr(code: [.slot(1), .jumpIfFalse(5), .slot(0), .field("rest"), .jump(6), .slot(0)]),
+            Expr(code: [.slot(0), .call(.count, 1), .slot(0), .field("width"), .binary(.eq)]),
+            Expr(code: [.slot(1), .jumpIfFalse(4), .slot(0), .jump(5), .slot(2), .field("width")]),
+            Expr(code: [.slot(0), .field("rest"), .each(.map, 6, 0)]),
+            Expr(code: [.local(0), .slot(2), .field("width"), .binary(.add)]),
+            Expr(code: [.slot(0), .field("count"), .shortCircuit(.coalesce, 4), .slot(1)])
+        ]
+        Expr.link(&exprs)
+        let rest = Value.list([.int(1), .int(2)])
+        let rows = Value.record(["width": .int(3), "height": .int(4), "rest": rest]), other = Value.record(["width": .int(9), "title": .string("t")])
+        let expected: [[Value]] = [
+            [.record(["width": .int(3)]), .int(7), .null],
+            [.record(["width": .int(3), "height": .int(4)]), .int(7), .null],
+            [rows, .int(7), .null],
+            [rows, .null, .null],
+            [rows, .int(7), .record(["width": .int(9)])],
+            [.record(["rest": rest]), .null, .record(["width": .int(9)])],
+            [.null, .null, .record(["width": .int(9)])],
+            [.record([:]), .int(7), .null]
+        ]
+        XCTAssertEqual(exprs.map { $0.picked(from: [rows, .int(7), other]) }, expected)
+        let program = RustExpressions(exprs, slots: 3), empty = Value.record([:])
+        for first in [rows, other, empty, rest, .null, .string("rows"), .int(1)] {
+            for second in [Value.int(7), .null] {
+                for third in [other, empty, .null, rest] {
+                    let slots = [first, second, third]
+                    for index in exprs.indices {
+                        var whole = 0, some = 0
+                        let answer = program.evaluate(Int32(index), slots: slots, locals: [.int(5)], env: nil, work: &whole)
+                        XCTAssertEqual(program.evaluate(Int32(index), slots: exprs[index].picked(from: slots), locals: [.int(5)], env: nil, work: &some), answer, "\(index) \(slots)")
+                        XCTAssertEqual(some, whole, "\(index) \(slots)")
+                    }
+                }
+            }
+        }
+    }
+
     func testAnExpressionKnowsTheSlotsOfTheLongestChainOfCalls() {
         let nested = VM.callDepthLimit, last = nested + VM.tailDepthLimit
         var exprs = (0..<last).map { i in
