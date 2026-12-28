@@ -324,6 +324,14 @@ public final class Painter {
         return nil
     }
 
+    private func blink(_ rect: CGRect, _ ink: Ink?, _ first: Range<Double>, _ c: Canvas) {
+        play { [time] elapsed in
+            let length = first.upperBound - first.lowerBound, (turns, phase) = modf(max(0, time + elapsed - first.lowerBound) / length)
+            if turns.truncatingRemainder(dividingBy: 2) == 0 { c.fill(rect, ink) }
+            return (1 - phase) * length + 0.01
+        }
+    }
+
     private func scatter(_ draw: @escaping (Double) -> Void) {
         play { [weak self, time] elapsed in
             guard let self else { return nil }
@@ -2052,6 +2060,10 @@ public final class Painter {
 
     private func draw(_ parts: [LayerPart], of e: Element, _ c: Canvas, at origin: CGPoint, _ visible: Area) {
         for part in parts {
+            if let first = part.blink {
+                blink(part.shape.offsetBy(dx: origin.x, dy: origin.y), part.fill, first.lowerBound - mediaOffset ..< first.upperBound - mediaOffset, c)
+                continue
+            }
             if part.dust != nil || part.document != nil { spoil() }
             if part.draw(on: c, at: origin, in: window, time: time, embed: { _ = embed?($0, e, $1, $2, Radii(), $1.t.area($2).shared(visible)) }) { again(Dust.frame) }
         }
@@ -2647,13 +2659,12 @@ public final class Painter {
             if let spot = drop?.spot { inner.fill(layout.caret(spot.offset, at: spot), palette.ink(e.style.caretColor, "accent")) }
             guard let active else { return }
             if active.blinks != inFront { (active.blinks, active.since) = (inFront, time) }
-            let edit = active.edit, phase = max(0, time - active.since)
+            let edit = active.edit
             for rect in layout.rects(edit.marked ?? 0..<0) {
                 inner.fill(CGRect(x: rect.minX, y: rect.maxY - 1, width: rect.width, height: 1), palette.ink(foreground(e), "text"))
             }
             guard edit.selection.isEmpty, drop == nil, inFront else { return }
-            if phase.truncatingRemainder(dividingBy: 1) < 0.5 { inner.fill(layout.caret(edit.caret), palette.ink(e.style.caretColor, "accent")) }
-            again(0.5 - phase.truncatingRemainder(dividingBy: 0.5) + 0.01)
+            blink(layout.caret(edit.caret), palette.ink(e.style.caretColor, "accent"), active.since ..< active.since + 0.5, inner)
         }
     }
 
