@@ -609,8 +609,6 @@ const VECTOR_BITMAP: u32 = 49;
 const HELD: u32 = 50;
 const CAPTURE: u32 = 51;
 const PROTECTED: u32 = 1 << 31;
-const BELOW_NATIVES: u16 = 237;
-const ABOVE_NATIVES: u16 = 201;
 const ROW_PIN: u16 = 292;
 const BORDER_SIDES: u16 = 110;
 
@@ -649,51 +647,11 @@ fn roots(routes: usize) -> impl Iterator<Item = u64> {
 
 #[derive(Default)]
 struct Planes {
-    routes: Vec<u64>,
-    known: Map<u32, usize>,
+    rule: loom_render::planes::Planes,
     copies: Map<(usize, usize), Option<usize>>,
 }
 
 impl Planes {
-    fn of(&mut self, session: &loom_runtime::session::Session<'_>, instance: u32, path: &mut Vec<u32>) -> usize {
-        let mut next = Some(instance);
-        let mut plane = 0;
-        while let Some(index) = next.filter(|_| path.len() <= session.instances().len()) {
-            if let Some(&known) = self.known.get(&index) {
-                plane = known;
-                break;
-            }
-            let Some(item) = session.instances().get(index as usize) else { break };
-            path.push(index);
-            next = item.parent;
-        }
-        while let Some(index) = path.pop() {
-            let item = &session.instances()[index as usize];
-            let route = self.routes.iter().position(|&identity| identity == item.identity.0);
-            if plane < ROOTS.len()
-                && let Some(route) = route
-            {
-                plane = ROOTS.len() + 2 * route;
-            }
-            let hosted = plane >= ROOTS.len() && (plane - ROOTS.len()).is_multiple_of(2);
-            if (plane == 0 || hosted)
-                && let Some(props) = item.properties.slice(session.properties())
-            {
-                let shown = |key| {
-                    let last = props.iter().rev().find(|p| p.action.is_none() && p.key == key);
-                    last.is_some_and(|p| session.values().truth(p.value) == Ok(true))
-                };
-                if hosted {
-                    plane += usize::from(shown(ABOVE_NATIVES));
-                } else {
-                    plane = if shown(ABOVE_NATIVES) { 2 } else { usize::from(shown(BELOW_NATIVES)) };
-                }
-            }
-            self.known.insert(index, plane);
-        }
-        plane
-    }
-
     fn under(
         &mut self,
         tree: &mut Tree,
@@ -1036,7 +994,7 @@ impl Presenter {
             self.keys = LayerKeys { session: Some(s.session_id), ..LayerKeys::default() };
             for property in &s.session.document().tree.properties {
                 match property.key {
-                    ABOVE_NATIVES | BELOW_NATIVES => self.keys.planes = true,
+                    key if loom_render::planes::splits(key) => self.keys.planes = true,
                     ROW_PIN => self.keys.pins = true,
                     BORDER_SIDES => self.keys.sides = true,
                     _ => {}
@@ -1049,7 +1007,7 @@ impl Presenter {
         } else {
             Vec::new()
         };
-        let mut planes = Planes { routes: self.routes.clone(), ..Planes::default() };
+        let mut planes = Planes { rule: loom_render::planes::Planes::new(self.routes.clone(), true), ..Planes::default() };
         let mut pins = Pins { held: &self.held, ..Pins::default() };
         let mut groups = std::mem::take(&mut self.groups);
         groups.clear();
@@ -1161,7 +1119,7 @@ impl Presenter {
             }
             let &(_, mut parent, mut plane) = groups.last()?;
             if !self.routes.is_empty() || (plane == 0 && self.keys.planes) {
-                let inside = std::mem::replace(&mut plane, planes.of(s.session, cmd.instance, &mut path));
+                let inside = std::mem::replace(&mut plane, planes.rule.of(s.session, cmd.instance, &mut path));
                 if plane >= ROOTS.len() && plane != inside {
                     parent = plane;
                 } else if plane != 0 && inside == 0 {

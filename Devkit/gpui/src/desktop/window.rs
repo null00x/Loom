@@ -331,6 +331,12 @@ pub fn loom_host_page_clip(left: f64, top: f64, right: f64, bottom: f64, a: f64,
 }
 
 #[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_page_part(part: u32, holds_content: bool, holds_raised: bool) {
+    RUST_PAGE.with_borrow_mut(|page| page.split(stage::runtime_render::Split { part: part.min(2) as usize, holds_content, holds_raised }));
+}
+
+#[cfg(feature = "desktop")]
 fn note_rust_page_shield(guarded: bool) {
     PENDING.with_borrow_mut(|p| {
         if guarded {

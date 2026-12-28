@@ -36,6 +36,7 @@ use loom_render::{Frame, clip::RoundedRect, geometry::Edges,
     edit_menu::EditOffer,
     page_paint::PagePaint,
     page_text::{TextRequest, field_speech::FieldSpeech},
+    planes::{self, Runs},
     runtime::{HostedPage, Op, Page, Point, Snapshot, packed},
     text::Value,
 };
@@ -754,12 +755,32 @@ pub(crate) struct DesktopPage {
     pub(super) presenter: Presenter,
     pending: Option<Scene>,
     last: Option<(Surface, Revision)>,
+    ready: Option<Revision>,
+    runs: (Option<Revision>, Runs),
+    others: Vec<(Presenter, Option<(Surface, Revision)>)>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Split {
+    pub part: usize,
+    pub holds_content: bool,
+    pub holds_raised: bool,
+}
+
+impl Split {
+    fn hides(self) -> [bool; planes::COUNT] {
+        let mut hides = [self.part > 0; planes::COUNT];
+        hides[planes::CONTENT] = self.part == 2 || self.part == 0 && self.holds_content;
+        hides[planes::ABOVE] = self.part < 2 && (self.holds_raised || self.part == 0 && self.holds_content);
+        hides
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct DesktopPages {
     asked: DesktopPage,
     clips: Vec<RoundedRect>,
+    split: Split,
     pages: Vec<(u64, bool, DesktopPage)>,
     last: Option<usize>,
 }
@@ -769,6 +790,7 @@ impl DesktopPages {
         self.asked.begin();
         self.pages.retain_mut(|page| {
             page.2.pending = None;
+            page.2.ready = None;
             std::mem::take(&mut page.1)
         });
         self.last = None;
@@ -777,6 +799,11 @@ impl DesktopPages {
     pub(crate) fn begin(&mut self) {
         self.asked.begin();
         self.clips.clear();
+        self.split = Split::default();
+    }
+
+    pub(crate) fn split(&mut self, split: Split) {
+        self.split = split;
     }
 
     pub(crate) fn clip(&mut self, clip: RoundedRect) -> bool {
@@ -822,7 +849,11 @@ impl DesktopPages {
 
     pub(crate) fn place(&mut self, handle: u64, surface: Surface, placing: Placing) -> Result<bool, Error> {
         let clips = std::mem::take(&mut self.clips);
-        let shown = self.page(handle)?.place(handle, surface, placing, &clips);
+        let split = self.split;
+        let page = self.page(handle)?;
+        page.turn(split.part);
+        let shown = page.place(handle, surface, placing, &clips, split);
+        page.turn(split.part);
         self.clips = clips;
         shown
     }
@@ -956,12 +987,21 @@ impl DesktopPage {
                 return Ok(());
             }
             self.last = None;
-            self.root.prepare(&snapshot, |name| {
-                self.empty.iter().any(|s| s == name)
-                    || self.children.iter().any(|(slot, _, _)| slot == name)
-            })?;
-            self.root.prepare_overlays(&snapshot)?;
+            if self.ready != Some(stamp.1) {
+                self.root.prepare(&snapshot, |name| {
+                    self.empty.iter().any(|s| s == name)
+                        || self.children.iter().any(|(slot, _, _)| slot == name)
+                })?;
+                self.root.prepare_overlays(&snapshot)?;
+                self.ready = Some(stamp.1);
+                self.others.iter_mut().for_each(|other| other.1 = None);
+            }
             let snapshot = protection::snapshot(&snapshot, self.root.public.as_ref());
+            let hides = self.presenter.hides;
+            if hides.contains(&true) && self.runs.0 != Some(stamp.1) {
+                self.runs.1.read(snapshot.session, snapshot.display.drawing().ok_or(Error::Effect)?);
+                self.runs.0 = Some(stamp.1);
+            }
             let paint = PagePaint::new(snapshot.session);
             let mut slots = Vec::new();
             let mut active = 0_u64;
@@ -1011,7 +1051,7 @@ impl DesktopPage {
                     .with_scene_generation(self.root.generation())
                     .track_children(&mut self.revisions, &stamps)?;
                 self.presenter
-                    .update_scene(surface, scene.revision(), scene.frame(), None)?;
+                    .update_scene(surface, scene.revision(), scene.frame(), None, self.runs.1.part(hides))?;
                 self.active_children = active;
                 self.last = (!self.presenter.awaits && !self.root.scenes.awaits()).then_some(stamp);
                 self.pending = self.presenter.scene.clone();
@@ -1027,6 +1067,7 @@ impl DesktopPage {
         surface: Surface,
         placing: Placing,
         clips: &[RoundedRect],
+        split: Split,
     ) -> Result<bool, Error> {
         if !placing.is_valid() {
             return Err(Error::Geometry);
@@ -1046,13 +1087,18 @@ impl DesktopPage {
         let shift = [by.x, by.y].map(|v| (v * surface.scale).round().into());
         let page = Edges::frame(Frame { x: 0., y: 0., width: shown.width.into(), height: shown.height.into() }).device(scale, false);
         let clips = clips.iter().map(|clip| clip.moved_back(shift)).filter(|clip| clip.reaches(page));
-        if self.presenter.pose(pose, clips) {
-            self.last = None;
+        if split.part == 2 && !self.runs.1.has(planes::ABOVE) {
+            return Ok(false);
         }
-        self.draw(handle, shown)?;
-        let scene = self.take().ok_or(Error::Resource)?;
-        if self.presenter.reads_below {
-            return Err(Error::Effect);
+        let scene = self.compose(handle, shown, split.hides(), pose, clips.clone())?;
+        for part in 1..=2 {
+            let is_held = if part == 1 { split.holds_content } else { split.holds_raised && self.runs.1.has(planes::ABOVE) };
+            if split.part == 0 && is_held {
+                self.turn(part);
+                let composed = self.compose(handle, shown, Split { part, ..split }.hides(), pose, clips.clone());
+                self.turn(part);
+                composed?;
+            }
         }
         if self.root.tokens.moving
             || self.children.iter().enumerate().any(|(i, (_, _, page))| {
@@ -1075,6 +1121,28 @@ impl DesktopPage {
             });
         }
         shown
+    }
+
+    fn turn(&mut self, part: usize) {
+        if part > 0 {
+            self.others.resize_with(2, Default::default);
+            let other = &mut self.others[part - 1];
+            std::mem::swap(&mut self.presenter, &mut other.0);
+            std::mem::swap(&mut self.last, &mut other.1);
+        }
+    }
+
+    fn compose(&mut self, handle: u64, surface: Surface, hides: [bool; planes::COUNT], pose: super::Pose, clips: impl Iterator<Item = RoundedRect> + Clone) -> Result<Scene, Error> {
+        let turns = std::mem::replace(&mut self.presenter.hides, hides) != hides;
+        if turns {
+            self.presenter.last = None;
+        }
+        if self.presenter.pose(pose, clips) || turns {
+            self.last = None;
+        }
+        self.draw(handle, surface)?;
+        let scene = self.take().ok_or(Error::Resource)?;
+        if self.presenter.reads_below { Err(Error::Effect) } else { Ok(scene) }
     }
 
     pub(super) fn put(&self, scene: &Scene, bounds: gpui::Bounds<gpui::Pixels>, Placing { x, y, opacity, background, .. }: Placing) -> Result<bool, Error> {

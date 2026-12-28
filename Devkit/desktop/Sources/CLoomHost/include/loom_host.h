@@ -534,6 +534,7 @@ void loom_host_page_image_source(LoomPageImageSource _Nullable source);
 void loom_host_page_media_source(LoomPageImageSource _Nullable source);
 LoomPageImage loom_host_fixture_animation(const char *_Nonnull name, double edge, double seconds);
 void loom_host_page_begin(void);
+void loom_host_page_part(uint32_t part, bool holds_content, bool holds_raised);
 bool loom_host_page_place(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background);
 bool loom_host_page_child(const char *_Nonnull name, uint64_t handle);
 bool loom_host_page_clip(double left, double top, double right, double bottom, double a, double b, double c, double d, bool smooth);
