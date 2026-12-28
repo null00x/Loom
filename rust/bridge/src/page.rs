@@ -2120,16 +2120,31 @@ pub(crate) fn scene_call(id: u64, data: Option<&[u8]>) -> LoomBridgeAnswer {
     }))
 }
 
-pub fn page_wait(id: u64, host_time: f64) -> Option<f64> {
-    let handle = find::<PageHandle>(id)?;
-    let mut guard = handle.try_lock().ok()?;
-    let live = guard.as_mut()?;
+fn host_clock(live: &mut LivePage, host_time: f64) -> f64 {
     let now = live.surface.now;
     if live.shown.0 != now {
         live.shown = (now, host_time);
     }
-    let (moving, due) = live.page.motion_schedule();
-    Some(if moving { 0. } else { (due - now + live.shown.1 - host_time).max(0.) })
+    live.shown.1 - now
+}
+
+pub fn page_shown(id: u64, host_time: f64) {
+    if let Some(handle) = find::<PageHandle>(id)
+        && let Ok(mut guard) = handle.try_lock()
+        && let Some(live) = guard.as_mut()
+    {
+        let clock = host_clock(live, host_time);
+        live.page.set_host_clock(clock);
+    }
+}
+
+pub fn page_wait(id: u64, host_time: f64, turns: bool) -> Option<f64> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    let live = guard.as_mut()?;
+    let clock = host_clock(live, host_time);
+    let (moving, due) = live.page.schedule_without(turns);
+    Some(if moving { 0. } else { (due + clock - host_time).max(0.) })
 }
 
 pub(crate) fn vectors(id: u64) -> LoomBridgeAnswer {
@@ -2890,7 +2905,7 @@ pub(crate) mod motion_tests {
     fn check(id: u64, count: usize) -> Vec<u8> {
         use loom_runtime::layout::tree::Kind;
         let expected = with_page_snapshot(id, |s| {
-            let wake = s.display.drawing().and_then(|scene| scene.wake);
+            let wake = s.display.drawing().and_then(|scene| scene.next_wake());
             let due = wake.map_or(f64::INFINITY, |wake| s.seconds + wake);
             let mut bytes = vec![u8::from(s.moves_on && wake.is_none())];
             bytes.extend(s.session.next_deadline().unwrap_or(f64::INFINITY).min(due).to_le_bytes());
