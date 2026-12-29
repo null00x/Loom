@@ -91,7 +91,7 @@ pub use motion::{ExitColor, ExitSlides, Slid, SlidEdge, SlidSides, Uneven};
 pub use voice_blob::{LeavingWave, VoiceBand, VoicePlayback};
 mod keyframes;
 mod loops;
-pub use loops::{Loop, LoopPart};
+pub use loops::{Loop, LoopPart, Pulse};
 mod letters;
 pub use letters::ShownLetters;
 mod rect_mask;

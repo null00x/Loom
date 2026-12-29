@@ -75,19 +75,21 @@ impl Stage {
     }
 
     pub(super) fn take_turns(&mut self, is_refused: bool) -> bool {
-        if is_refused {
+        let turns = !(self.frame.cycles.is_empty() && self.frame.arcs.is_empty() && !self.parts.has_pages());
+        if is_refused || self.parts.has_pages() && !(self.holds_pages() && self.plays() && self.arcs_play()) {
             self.frame.cycles.clear();
             self.frame.arcs.clear();
+            self.parts.drop_pages();
         }
-        !(self.frame.cycles.is_empty() && self.frame.arcs.is_empty())
+        turns
     }
 
-    pub(super) fn put_cycles(&mut self, scene: &Scene) -> Option<f64> {
-        let (first, colors, time) = (self.frame.items.len() - scene.items().len(), self.frame.colors.len(), staged_at());
+    pub(super) fn put_cycles(&mut self, scene: &Scene, place: impl Fn(usize) -> usize) -> Option<f64> {
+        let (colors, time) = (self.frame.colors.len(), staged_at());
         let is_free = !self.parts.is_open() && !self.layers.is_open();
         self.frame.colors.extend_from_slice(scene.colors());
         for cycling in scene.cycles() {
-            let item = first + cycling.item;
+            let item = place(cycling.item);
             if let Some(Item { clip, shape: Shape::Path(outline, fill), .. }) = self.frame.items.get_mut(item) {
                 let cycle = Cycle { start: colors + cycling.cycle.start, ..cycling.cycle };
                 let turned = Cycling { item, key: outline.key, shown: outline.area.intersect(clip), cycle };

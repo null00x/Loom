@@ -28,7 +28,7 @@ use loom_render::{
     Kind,
     drawing::{
         self, BackdropFilter, Cap, Cover, Effect, GlassStyle, GradientShape, Join, MaskBand, MaskKind, MaskOperand,
-        Mixing, Replicas, Scene, Shell, Step, Stroke, effect_reach,
+        Mixing, Pulse, Replicas, Scene, Shell, Step, Stroke, effect_reach,
     },
 };
 use loom_render::{
@@ -173,7 +173,9 @@ pub(super) fn page_part(
     if !batch.draws_content() {
         painter.departing.clear();
     }
-    super::exit_groups::walk(batch, scene, 0..scene.body() - scene.airborne, canvas.alpha, |batch, range| painter.walk(batch, range, canvas))?;
+    let body = 0..scene.body() - scene.airborne;
+    batch.await_pulses(scene, body.clone());
+    super::exit_groups::walk(batch, scene, body, canvas.alpha, |batch, range| painter.walk(batch, range, canvas))?;
     if batch.hosted_depth == 0 {
         for (drawn, &(_, picture)) in painter.departing.iter().zip(frame.resources.departing_before()) {
             if !*drawn {
@@ -189,8 +191,10 @@ pub(super) fn airborne(batch: &mut Batch<'_>, frame: RuntimeFrame<'_>, t: Affine
         posed(batch, [0.; 2], t, batch.pose.alpha, |batch, place, alpha| {
             let (mut painter, mut canvas) = Painter::new(frame, scene, place, alpha)?;
             canvas.flat = batch.pose.flat;
+            let raised = scene.body() - scene.airborne..scene.body();
+            batch.await_pulses(scene, raised.clone());
             let outer = std::mem::replace(&mut batch.exit_space, place);
-            let result = super::exit_groups::walk(batch, scene, scene.body() - scene.airborne..scene.body(), canvas.alpha, |batch, range| painter.walk(batch, range, canvas));
+            let result = super::exit_groups::walk(batch, scene, raised, canvas.alpha, |batch, range| painter.walk(batch, range, canvas));
             batch.exit_space = outer;
             result
         })?;
@@ -219,6 +223,7 @@ pub(super) fn front(
     }
     let (mut painter, mut canvas) = Painter::new(frame, scene, t, alpha)?;
     canvas.flat = batch.pose.flat;
+    batch.await_pulses(scene, scene.body()..scene.commands.len());
     painter.walk(batch, scene.body()..scene.commands.len(), canvas)
 }
 
@@ -465,6 +470,23 @@ fn fill(batch: &mut Batch<'_>, canvas: Canvas, shape: BoxShape, color: Rgba) -> 
     } else {
         stage(|s| batch.quad(s, quad, 1.))
     }
+}
+
+fn is_off_grid(frame: Frame, canvas: Canvas) -> bool {
+    even(canvas.t) && loom_render::clip::off_grid(canvas.t.bounds(frame), stage(|s| f64::from(s.scale)))
+}
+
+fn filled(batch: &mut Batch<'_>, canvas: Canvas, shell: Shell, color: Rgba, is_fractional: bool) -> Result<(), Error> {
+    if !is_fractional || !is_off_grid(shell.frame, canvas) {
+        return fill(batch, canvas, shape(shell), color);
+    }
+    let color = packed(color, canvas.alpha);
+    if color & 255 != 0 && shell.frame.width > 0. && shell.frame.height > 0. {
+        let quad = Quad { shape: shape(shell), color, ..Default::default() };
+        super::transform::contour(quad, 0., canvas.t);
+        host::loom_path_fill(color, false);
+    }
+    Ok(())
 }
 
 fn visible(batch: &Batch<'_>) -> Edges {
@@ -1014,6 +1036,7 @@ impl Painter<'_> {
                 at += 2;
                 continue;
             }
+            let pulse = scene.pulse_at(at).map(|pulse| (pulse, at, stage(|s| s.frame.items.len())));
             at = if let Step::Group { end, .. } = step {
                 let end = end as usize;
                 if end <= at || end > range.end {
@@ -1025,6 +1048,9 @@ impl Painter<'_> {
                 self.step(batch, at, step, canvas)?;
                 at + 1
             };
+            if let Some((pulse, first, item)) = pulse && self.pulse(batch, pulse, first..at, item, canvas) {
+                batch.pulses -= 1;
+            }
         }
         Ok(())
     }
@@ -1882,13 +1908,42 @@ impl Painter<'_> {
         self.layout.is_some_and(|layout| loom_render::clip::is_fractional(layout, element))
     }
 
+    fn is_fractional(&self, element: u32, canvas: Canvas) -> bool {
+        self.layout.is_some_and(|layout| loom_render::clip::is_fractional(layout, element) || canvas.shifted && layout.element_needs_layer(element))
+    }
+
     fn between(&self, element: u32, frame: Frame, canvas: Canvas) -> bool {
-        even(canvas.t) && self.layout.is_some_and(|layout| {
-            let scale = stage(|s| f64::from(s.scale));
-            (loom_render::clip::is_fractional(layout, element)
-                || canvas.shifted && layout.element_needs_layer(element))
-                && loom_render::clip::off_grid(canvas.t.bounds(frame), scale)
-        })
+        self.is_fractional(element, canvas) && is_off_grid(frame, canvas)
+    }
+
+    fn pulse(&self, batch: &Batch<'_>, pulse: Pulse, commands: std::ops::Range<usize>, item: usize, outer: Canvas) -> bool {
+        let Some([groups @ .., body]) = self.scene.commands.get(commands.clone()) else { return false };
+        let Step::Fill { shell, color } = body.step else { return false };
+        let moves = groups.first().is_some_and(|group| matches!(group.step, Step::Group { effect: Effect::Transform(_), .. }));
+        let is_simple = groups[usize::from(moves)..].iter().all(|group| matches!(group.step, Step::Group { effect: Effect::Opacity(_), .. }));
+        let own = pulse.element;
+        let is_whole = self.scene.commands[commands.clone()].iter().all(|command| command.element == own)
+            && self.scene.commands.get(commands.end).is_none_or(|next| next.element != own);
+        if !is_simple || !is_whole || pulse.turns() && !moves {
+            return false;
+        }
+        let under = if moves {
+            Canvas { transformed: Some(own), ..self.under(own, self.scene.turn_origin(commands.start), outer) }
+        } else {
+            outer
+        };
+        let is_fractional = self.is_fractional(own, under);
+        let (clips, depth, effects) = (batch.clips, batch.depth, batch.effects);
+        let paint = move |time| {
+            let Some((turns, opacity)) = pulse.at(time) else { return -1. };
+            let t = if moves { placed(turns).then(under.t) } else { under.t };
+            let canvas = Canvas { t, alpha: under.alpha * opacity, ..under };
+            let mut batch = Batch::new(DisplayList::default(), effects);
+            (batch.clips, batch.depth) = (clips, depth);
+            let is_drawn = even(t) && (opacity.min(canvas.alpha) <= 0.001 || filled(&mut batch, canvas, shell, color, is_fractional).is_ok());
+            if is_drawn { pulse.rest(time) } else { -1. }
+        };
+        host::part_of_page(item, std::rc::Rc::new(paint), self.scene.pulse_time())
     }
 
     fn inner(
@@ -2691,16 +2746,7 @@ impl Painter<'_> {
                 let record = batch.keeps_wholes && alpha != 1. && (alpha * 255.).fract() != 0.;
                 let turning = batch.keeps_wholes && !scene.exits.slides.is_empty() && !canvas.t.straight();
                 let start = (record || turning).then(|| stage(|s| s.frame.items.len()));
-                if self.between(command.element, shell.frame, canvas) {
-                    let color = packed(color, canvas.alpha);
-                    if color & 255 != 0 && shell.frame.width > 0. && shell.frame.height > 0. {
-                        let quad = Quad { shape: shape(shell), color, ..Default::default() };
-                        super::transform::contour(quad, 0., canvas.t);
-                        host::loom_path_fill(color, false);
-                    }
-                } else {
-                    fill(batch, canvas, shape(shell), color)?;
-                }
+                filled(batch, canvas, shell, color, self.is_fractional(command.element, canvas))?;
                 if let Some(start) = start && turning {
                     super::exit_groups::turned_fill(batch, start, shape(shell), canvas.t);
                 }

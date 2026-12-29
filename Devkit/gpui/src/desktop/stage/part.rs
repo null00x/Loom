@@ -1,6 +1,6 @@
-use super::{arc::Arc, Frame, Item, Scene, Shape, Stage, Stop, layer::{self, Round}, stage};
+use super::{Frame, Item, Scene, Shape, Stage, Stop, arc::Arc, layer::{self, Round}, replay, stage, swap};
 use crate::desktop::window::{ask, due, staged_at};
-use gpui::{Bounds, Pixels};
+use gpui::{Bounds, Pixels, Point};
 use safer_ffi::prelude::*;
 use std::{
     iter,
@@ -18,6 +18,7 @@ pub(super) enum Draw {
     Scene(SceneStep),
     #[cfg(feature = "desktop")]
     Blink(BlinkStep),
+    Page { paint: Rc<dyn Fn(f64) -> f64>, clip: Bounds<Pixels>, by: Point<Pixels> },
 }
 
 #[cfg(feature = "desktop")]
@@ -81,8 +82,7 @@ impl Stage {
         }
     }
 
-    pub(super) fn put_blinks(&mut self, scene: &Scene, by: gpui::Point<Pixels>, outer: Bounds<Pixels>, opacity: f64) {
-        let first = self.frame.items.len() - scene.items().len();
+    fn put_blinks(&mut self, scene: &Scene, by: gpui::Point<Pixels>, outer: Bounds<Pixels>, opacity: f64, place: impl Fn(usize) -> usize) {
         for part in &scene.parts {
             let Draw::Blink(step) = &part.draw else { continue };
             let clip = (step.clip + by).intersect(&outer);
@@ -92,7 +92,8 @@ impl Stage {
                 continue;
             }
             let placed = BlinkStep { clip, bounds: step.bounds + by, ..step.clone() };
-            let range = first + part.items.start..first + part.items.end;
+            let start = place(part.items.start);
+            let range = start..start + part.items.len();
             let at = self.parts.drawn.partition_point(|p| p.items.start < range.start);
             self.add_part(Draw::Blink(placed), clip, range, part.wait);
             self.parts.drawn[at..].rotate_right(1);
@@ -194,6 +195,18 @@ impl Parts {
         self.drawn.clear();
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.drawn.is_empty()
+    }
+
+    pub(super) fn has_pages(&self) -> bool {
+        self.drawn.iter().any(Part::is_page)
+    }
+
+    pub(super) fn drop_pages(&mut self) {
+        self.drawn.retain(|part| !part.is_page());
+    }
+
     pub(super) fn is_open(&self) -> bool {
         self.open.is_some()
     }
@@ -238,6 +251,57 @@ impl Stage {
         self.parts.last
     }
 
+    pub(super) fn holds_pages(&self) -> bool {
+        self.parts.drawn.iter().filter(|part| part.is_page()).all(|part| {
+            self.frame.items.get(part.items.clone()).is_some_and(|items| part.shown() == items && self.holds(part, items))
+        })
+    }
+
+    pub(super) fn put_parts(&mut self, scene: &Scene, parts: Vec<Part>, first: usize, by: Point<Pixels>, outer: Bounds<Pixels>, opacity: f64) -> Option<f64> {
+        let (is_free, from) = (self.can_play(), self.parts.drawn.len());
+        let shifts: Vec<_> = iter::once(0).chain(parts.iter().map(|part| part.shown().len() as isize - part.items.len() as isize)).scan(first, |at, by| {
+            *at = at.wrapping_add_signed(by);
+            Some(*at)
+        }).collect();
+        let ends: Vec<_> = parts.iter().map(|part| part.items.end).collect();
+        let place = |item: usize| shifts[ends.partition_point(|end| *end <= item)].wrapping_add(item);
+        self.put_arcs(scene, by, place);
+        #[cfg(feature = "desktop")]
+        self.put_blinks(scene, by, outer, opacity, place);
+        for (part, shift) in parts.into_iter().zip(&shifts) {
+            let start = shift.wrapping_add(part.items.start);
+            let items = start..start + part.shown().len();
+            let Draw::Page { paint, clip, .. } = part.draw else { continue };
+            let seen = (clip + by).intersect(&outer);
+            if seen.is_empty() {
+                continue;
+            }
+            if !is_free {
+                ask(part.wait);
+                continue;
+            }
+            self.add_part(Draw::Page { paint, clip, by }, seen, items, part.wait);
+            let put = self.parts.drawn.last_mut().unwrap();
+            put.rounds.extend(part.rounds.iter().map(|round| Round { clip: round.clip + by, ..*round }));
+            put.room = part.room.map(|room| room + by);
+            put.above.extend(part.above.iter().map(|above| *above + by));
+        }
+        self.parts.drawn[from..].sort_by_key(|part| part.items.start);
+        self.put_cycles(scene, place)
+    }
+
+    fn place(&mut self, frame: &mut Frame, by: Point<Pixels>, outer: &Bounds<Pixels>) -> bool {
+        let scale = self.scale;
+        frame.items.iter_mut().all(|item| {
+            let shape = match &item.shape {
+                Shape::Path(path, fill) => self.placed_path(path, fill, by, &[]),
+                shape => replay::set_down(shape, by, outer, scale, |start, _| start),
+            };
+            item.clip = (item.clip + by).intersect(outer);
+            shape.map(|shape| item.shape = shape).is_some()
+        })
+    }
+
     pub(super) fn holds(&self, part: &Part, items: &[Item]) -> bool {
         items.iter().all(|item| {
             matches!(item.shape, Shape::Quad(..) | Shape::Path(..) | Shape::Image(_) | Shape::Specks(_))
@@ -255,6 +319,10 @@ impl Stage {
 }
 
 impl Part {
+    fn is_page(&self) -> bool {
+        matches!(self.draw, Draw::Page { .. })
+    }
+
     fn visible(&self, hidden: usize) -> bool {
         hidden == 0 || self.items.end > hidden
     }
@@ -272,7 +340,7 @@ impl Part {
 
     fn play(&mut self, time: f64) -> bool {
         let kept = stage(|s| {
-            s.start(self.clip);
+            s.start(if let Draw::Page { clip, .. } = self.draw { clip } else { self.clip });
             s.parts.open = Some(0);
             take(&mut s.frame)
         });
@@ -301,19 +369,54 @@ impl Part {
                     -1.
                 }
             }
+            Draw::Page { paint, .. } => paint(time),
         };
         let (frame, holds) = stage(|s| {
             s.parts.open = None;
             s.layers.forget(0);
             let mut frame = replace(&mut s.frame, kept);
+            let is_placed = if let Draw::Page { by, .. } = self.draw { frame.stops.is_empty() && s.place(&mut frame, by, &self.clip) } else { true };
             frame.measure(self.clip, s.scale);
-            let holds = self.wait >= 0. && s.holds(self, &frame.items);
+            let holds = is_placed && self.wait >= 0. && s.holds(self, &frame.items);
             (frame, holds)
         });
         self.shown = Some(Scene::of(frame));
         (self.due, self.follows) = due(time, self.wait);
         holds
     }
+
+    fn shown(&self) -> &[Item] {
+        self.shown.as_ref().map_or(&[], Scene::items)
+    }
+}
+
+fn aside<T>(play: impl FnOnce() -> T) -> T {
+    let mut own = Stage { scale: stage(|s| s.scale), ..Stage::default() };
+    swap(&mut own);
+    let played = play();
+    swap(&mut own);
+    played
+}
+
+pub(super) fn part_of_page(start: usize, paint: Rc<dyn Fn(f64) -> f64>, time: f64) -> bool {
+    #[cfg(test)]
+    if super::cycle::REFUSES.get() {
+        return false;
+    }
+    let clip = stage(|s| s.clips.last().copied().filter(|clip| !clip.is_empty() && s.can_play()));
+    let Some(clip) = clip else { return false };
+    let draw = Draw::Page { paint, clip, by: Point::default() };
+    let mut part = Part { number: 0, draw, clip, rounds: Vec::new(), room: None, above: Vec::new(), items: 0..0, shown: None, wait: 0., due: 0., follows: false };
+    let holds = aside(|| part.play(time));
+    stage(|s| {
+        let is_same = holds && s.frame.items.get(start..).is_some_and(|items| items == part.shown());
+        if is_same {
+            let items = start..s.frame.items.len();
+            s.add_part(part.draw, clip, items, part.wait);
+            s.parts.drawn.last_mut().unwrap().shown = part.shown;
+        }
+        is_same
+    })
 }
 
 impl Scene {
@@ -331,6 +434,30 @@ impl Scene {
     pub(super) fn visible_parts(&self) -> impl Iterator<Item = &Part> {
         let hidden = self.hidden();
         self.parts.iter().filter(move |part| part.visible(hidden))
+    }
+
+    pub(super) fn turns_pages(&self) -> bool {
+        self.parts.iter().any(Part::is_page)
+    }
+
+    pub(super) fn parts_now(&self) -> Vec<Part> {
+        let mut parts: Vec<_> = self.parts.iter().filter(|part| part.is_page()).cloned().collect();
+        if !parts.is_empty() {
+            aside(|| parts.iter_mut().for_each(|part| _ = part.play(staged_at())));
+        }
+        parts
+    }
+
+    pub(super) fn items_with<'a>(&'a self, parts: &'a [Part]) -> Vec<(Option<usize>, &'a Item)> {
+        let (items, mut next) = (self.items(), 0);
+        let mut all = Vec::with_capacity(items.len());
+        for part in parts {
+            all.extend(items[next..part.items.start].iter().zip(next..).map(|(item, at)| (Some(at), item)));
+            all.extend(part.shown().iter().map(|item| (None, item)));
+            next = part.items.end;
+        }
+        all.extend(items[next..].iter().zip(next..).map(|(item, at)| (Some(at), item)));
+        all
     }
 
     pub fn has_parts(&self) -> bool {

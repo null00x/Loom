@@ -80,10 +80,10 @@ impl Stage {
         self.arc_shape(&arc, staged_at()).or_else(|| self.placed_path(old, &Fill::Solid(hsla(0., 0., 0., 0.)), by, &[]))
     }
 
-    pub(super) fn put_arcs(&mut self, scene: &Scene, by: Point<Pixels>) {
-        let (first, is_free) = (self.frame.items.len() - scene.items().len(), self.can_play());
+    pub(super) fn put_arcs(&mut self, scene: &Scene, by: Point<Pixels>, place: impl Fn(usize) -> usize) {
+        let is_free = self.can_play();
         for arc in scene.arcs() {
-            let item = first + arc.item;
+            let item = place(arc.item);
             let clip = self.frame.items[item].clip;
             if clip.is_empty() {
                 continue;
@@ -105,9 +105,13 @@ impl Stage {
         }
     }
 
+    pub(super) fn arcs_play(&mut self) -> bool {
+        (0..self.frame.arcs.len()).all(|at| self.arc_plays(at))
+    }
+
     pub(super) fn end_arcs(&mut self) {
         self.arc = None;
-        if (0..self.frame.arcs.len()).all(|at| self.arc_plays(at)) {
+        if self.arcs_play() {
             return;
         }
         self.frame.arcs.clear();

@@ -513,7 +513,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("nextWake")] | [Input::Text("nextWake" | "frameWake"), Input::Double(_)] => {
             let scene = page.snapshot().ok()?.display.drawing()?;
             let wake = match request[0] {
-                Input::Text("frameWake") if live.surface.renders_frames => scene.wake,
+                Input::Text("frameWake") if live.surface.renders_frames => scene.lone_wake,
                 Input::Text("frameWake") => scene.frame_wake(),
                 _ => scene.next_wake(),
             };

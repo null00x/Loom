@@ -216,6 +216,8 @@ struct ShaderPlayback {
     frames: Option<Arc<EffectFrames>>,
 }
 
+const PULSES_REST: [u8; 5] = [0, 2, 6, 14, 30];
+
 #[derive(Default)]
 pub struct Scene {
     pub session_id: u64,
@@ -306,9 +308,15 @@ pub struct Scene {
     glass_tints: super::GlassTints,
     pub wake: Option<f64>,
     pub cleanup: Option<f64>,
+    pub lone_wake: Option<f64>,
+    pulses_at: Option<f64>,
     turns_at: Option<f64>,
     fins: Vec<super::spinner::Fins>,
     arcs: Vec<(usize, super::Endless)>,
+    pulses: Vec<(usize, super::Pulse)>,
+    pub(super) awaited: usize,
+    pulses_rest: u8,
+    refusals: usize,
     composed: f64,
     pub(crate) clock: f64,
     pub(super) native_loops: bool,
@@ -418,6 +426,12 @@ impl Scene {
         Some((runs, sources, sparks))
     }
 
+    pub(crate) fn wake_within(&mut self, wait: f64) {
+        for wake in [&mut self.wake, &mut self.lone_wake] {
+            *wake = Some(wake.map_or(wait, |wake| wake.min(wait)));
+        }
+    }
+
     pub fn next_wake(&self) -> Option<f64> {
         self.frame_wake().into_iter().chain(self.field_wake).reduce(f64::min)
     }
@@ -427,7 +441,7 @@ impl Scene {
     }
 
     pub(crate) fn next(&self, shown_at: f64, turns: bool) -> Option<f64> {
-        if turns { self.wake } else { self.next_wake() }.map(|wake| shown_at + if wake > FRAME { wake } else { wake.min(FRAME - EARLY) })
+        if turns { self.lone_wake } else { self.next_wake() }.map(|wake| shown_at + if wake > FRAME { wake } else { wake.min(FRAME - EARLY) })
             .into_iter().chain(self.cleanup).reduce(f64::min)
     }
 
@@ -744,6 +758,33 @@ impl Scene {
         Some(self.arcs[index].1.after(self.composed + self.clock))
     }
 
+    pub fn pulse_at(&self, command: usize) -> Option<super::Pulse> {
+        let index = self.pulses.binary_search_by_key(&command, |known| known.0).ok()?;
+        Some(self.pulses[index].1.timed(self.clock))
+    }
+
+    pub(crate) fn heed_window(&mut self, plays: bool) {
+        if self.pulses.is_empty() {
+            return;
+        }
+        if plays { self.refusals = 0 } else { self.refuse_pulses() }
+    }
+
+    fn refuse_pulses(&mut self) {
+        self.pulses.clear();
+        self.lone_wake = self.wake;
+        self.pulses_rest = PULSES_REST[self.refusals];
+        self.refusals = (self.refusals + 1).min(PULSES_REST.len() - 1);
+    }
+
+    pub fn pulse_time(&self) -> f64 {
+        self.composed + self.clock
+    }
+
+    pub fn pulses_in(&self, commands: std::ops::Range<usize>) -> impl Iterator<Item = usize> {
+        self.pulses.iter().map(|known| known.0).filter(move |at| commands.contains(at))
+    }
+
     fn repeat_loops(&mut self, first: usize, copies: super::Replicas, [cx, cy]: [f64; 2], mut place: Affine, step: Affine) {
         let end = self.commands.len();
         let loops = self.loops.partition_point(|known| known.0 < first)..self.loops.len();
@@ -803,6 +844,8 @@ impl Scene {
         self.cleanup = None;
         self.fins.clear();
         self.arcs.clear();
+        self.pulses.clear();
+        self.awaited = 0;
         self.commands.clear();
         self.pin_groups.clear();
         self.lifted = None;
@@ -853,7 +896,7 @@ impl Scene {
         #[cfg(test)]
         self.visited.clear();
         self.kept_ranges.clear();
-        (self.wake, self.turns_at, self.field_wake, self.due) = (None, None, None, f64::INFINITY);
+        (self.wake, self.lone_wake, self.pulses_at, self.turns_at, self.field_wake, self.due) = (None, None, None, None, None, f64::INFINITY);
     }
 }
 
@@ -1461,6 +1504,7 @@ impl PageLayout {
         if !flights && into.shown == shown && !self.tabs.is_stale() && (now == into.drawn || now < into.due && (now > into.drawn || !into.draws_emitters())) {
             let passed = into.drawn - now;
             into.wake = into.wake.map(|wake| wake + passed);
+            into.lone_wake = into.lone_wake.map(|wake| wake + passed);
             into.turns_at = into.turns_at.map(|at| at + passed);
             into.field_wake = into.field_wake.map(|at| at + passed);
             into.drawn = now;
@@ -1625,6 +1669,14 @@ impl PageLayout {
         if into.last.commands.capacity() / 4 > into.commands.len().max(256) {
             into.last = keep::WrittenScene::default();
         }
+        into.lone_wake = into.wake;
+        into.pulses_rest = into.pulses_rest.saturating_sub(1);
+        if let Some(wait) = into.pulses_at {
+            into.wake = Some(into.wake.map_or(wait, |wake| wake.min(wait)));
+            if into.pulses.len() != into.awaited || into.lone_wake.is_some_and(|wake| wake <= FRAME) {
+                into.refuse_pulses();
+            }
+        }
         into.due = into.next_wake().map_or(f64::INFINITY, |wake| if wake > FRAME { now + wake } else { now }).min(into.cleanup.unwrap_or(f64::INFINITY));
         (into.drawn, into.composed) = (now, now);
         true
@@ -1670,10 +1722,7 @@ impl PageLayout {
     }
 
     pub(super) fn turned(&self, e: u32, turn: Turn, frame: Frame) -> Affine {
-        let center = self.pivot(e, frame);
-        let turned = Affine::moved(-center[0], -center[1]).then(Affine::turned(turn.angle.to_radians()));
-        let scaled = turned.then(Affine::scaled(turn.scale[0], turn.scale[1]));
-        scaled.then(Affine::moved(center[0] + turn.offset[0], center[1] + turn.offset[1]))
+        turn.around(self.pivot(e, frame))
     }
 
     pub(super) fn fill_ink(&self, kind: Kind, paint: &Paint) -> (Ink, Option<Rgba>) {
@@ -1884,6 +1933,16 @@ impl PageLayout {
             e = tree.n(e).parent;
         }
         false
+    }
+
+    fn pulse(&self, e: u32, kind: Kind, own: Frame, shown: &Shown, scope: &Scope) -> Option<super::Pulse> {
+        let effects = self.effects.get(&e).map(Arc::as_ref);
+        let is_alone = !self.native_loops && self.layout.tree.n(e).kids.count == 0 && self.movers.lag == 0. && self.movers.tail == 0.
+            && !self.movers.clocks.above(&self.layout.tree, e) && self.stands_free(e, effects, own, scope);
+        let (playing, now) = (self.movers.repeated(e).filter(|_| is_alone)?, self.movers.time?);
+        let is_mirrored = self.traits_with(e, kind, effects).is_mirrored;
+        let pulse = super::Pulse::of(e, playing, self.turn(e), self.paints[e as usize].opacity, is_mirrored, now)?;
+        (pulse.pose(now) == Some((shown.turn, shown.opacity))).then_some(pulse)
     }
 
     fn keeps_opacity_layer(&self, e: u32, kind: Kind) -> bool {
@@ -2375,7 +2434,7 @@ enum Traversal<'a> {
 
 enum PreMoved {
     Unchecked,
-    Known(Option<Shown>),
+    Known(Option<Shown>, Option<f64>),
 }
 
 impl std::ops::Deref for Traversal<'_> {
@@ -2934,9 +2993,10 @@ impl Traversal<'_> {
             };
             let has_motions = effects.is_some_and(|fx| fx.motions.is_some());
             let effects = if !transparent && (has_motions || self.movers.follows(e)) {
+                let wake = into.wake;
                 let found = self.moved(e, kind, own, scope, &mut into.wake);
                 if found.is_some() {
-                    self.compose_layer_slow(e, scope, is_alone, has_effects, PreMoved::Known(found), into);
+                    self.compose_layer_slow(e, scope, is_alone, has_effects, PreMoved::Known(found, wake), into);
                     return;
                 }
                 if has_effects { self.effects.get(&e).map(Arc::as_ref) } else { None }
@@ -3044,7 +3104,7 @@ impl Traversal<'_> {
                 pen.close(above);
                 return;
             }
-            pre_moved = PreMoved::Known(None);
+            pre_moved = PreMoved::Known(None, into.wake);
         }
         self.compose_layer_slow(e, scope, is_alone, has_effects, pre_moved, into);
     }
@@ -3061,16 +3121,22 @@ impl Traversal<'_> {
         let mut paint = self.paints[e as usize];
         let mut owned_effects: Option<Arc<Effects>> = None;
         let layer = if paint.insets { self.layer(e, own) } else { own };
-        let mut shown = match pre_moved {
-            PreMoved::Known(shown) => shown,
+        let (mut shown, wake) = match pre_moved {
+            PreMoved::Known(shown, wake) => (shown, wake),
             PreMoved::Unchecked => {
+                let wake = into.wake;
                 if transparent || matches!(self, Self::Layout(_)) && !has_effects && !self.movers.follows(e) {
-                    None
+                    (None, wake)
                 } else {
-                    self.moved(e, kind, layer, scope, &mut into.wake)
+                    (self.moved(e, kind, layer, scope, &mut into.wake), wake)
                 }
             }
         };
+        let pulse = shown.as_ref().filter(|_| into.wake != wake && !is_alone && into.pulses_rest == 0).and_then(|shown| self.pulse(e, kind, layer, shown, scope));
+        if pulse.is_some() {
+            into.pulses_at = [into.pulses_at, into.wake].into_iter().flatten().reduce(f64::min);
+            (into.wake, into.awaited) = (wake, into.awaited + 1);
+        }
         if let Some(shown) = shown.as_mut().filter(|_| is_alone) {
             (shown.frame, shown.opacity, shown.turn) = (layer, 1., Turn::STILL);
         }
@@ -3361,6 +3427,7 @@ impl Traversal<'_> {
             None if transparent || !transforms => None,
             None => self.turn_of(e, frame),
         };
+        let own_pose = pose;
         if let Some((world, _)) = scope.physics()
             && let Some(art) = effects.and_then(|fx| fx.game_art())
         {
@@ -3465,6 +3532,10 @@ impl Traversal<'_> {
             pose
         };
         let keeps_transform = pen.native_cycle() && (paint.groups_transform || effects.is_some_and(|fx| fx.scroll_path().is_some()));
+        if let Some(pulse) = pulse && shown.is_some_and(|shown| shown.opacity == paint.opacity) && (pose == own_pose || own_pose.is_none() && pose == Some(Shift::NONE.t)) {
+            let pivot = self.pivot(e, frame);
+            pen.into.pulses.push((pen.into.commands.len(), pulse.about(pivot)));
+        }
         if let Some(pose) = pose.or_else(|| keeps_transform.then_some(Shift::NONE.t)) {
             match pose.inverse() {
                 Some(back) => {

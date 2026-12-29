@@ -559,7 +559,7 @@ impl PageLayout {
 
     pub(crate) fn draw_outline(&self, scene: &mut Scene) {
         if !self.search_turns.is_empty() && !self.movers.is_calm {
-            scene.wake = Some(scene.wake.map_or(FRAME, |wake| wake.min(FRAME)));
+            scene.wake_within(FRAME);
         }
         if scene.focused_field_seen
             && let Some(FocusOutline::Field { active, instance }) = &self.outline
@@ -571,7 +571,7 @@ impl PageLayout {
             {
                 scene.field_wake = Some(delay);
             } else {
-                scene.wake = Some(scene.wake.map_or(delay, |wake| wake.min(delay)));
+                scene.wake_within(delay);
             }
         }
         let Some(&FocusOutline::Ring {

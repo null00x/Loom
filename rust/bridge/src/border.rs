@@ -2983,7 +2983,7 @@ extern "C" fn loom_page_accessibility_action(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_observe(id: u64, request: *const u8, length: usize) -> LoomBridgeAnswer {
+pub extern "C" fn loom_page_observe(id: u64, request: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(request, length, |data| crate::page::observe(id, data))
     })

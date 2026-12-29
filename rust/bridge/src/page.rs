@@ -2477,6 +2477,7 @@ pub fn page_wait(id: u64, host_time: f64, turns: bool) -> Option<f64> {
     let mut guard = handle.try_lock().ok()?;
     let live = guard.as_mut()?;
     let clock = host_clock(live, host_time);
+    live.page.heed_window(turns);
     let (moving, due) = live.page.schedule_without(turns);
     Some(if moving { 0. } else { (due + clock - host_time).max(0.) })
 }

@@ -101,6 +101,48 @@ impl Turn {
     pub(super) fn linear(self) -> Affine {
         Affine::turned(self.angle.to_radians()).then(Affine::scaled(self.scale[0], self.scale[1]))
     }
+
+    pub(super) fn around(self, [x, y]: [f64; 2]) -> Affine {
+        let turned = Affine::moved(-x, -y).then(Affine::turned(self.angle.to_radians()));
+        let scaled = turned.then(Affine::scaled(self.scale[0], self.scale[1]));
+        scaled.then(Affine::moved(x + self.offset[0], y + self.offset[1]))
+    }
+}
+
+#[derive(Default)]
+pub(super) struct KeyedPose {
+    scale: [Option<f64>; 2],
+    even_scale: Option<f64>,
+    angle: Option<f64>,
+    offset: [Option<f64>; 2],
+    opacity: Option<f64>,
+}
+
+impl KeyedPose {
+    pub(super) fn note(&mut self, channel: Channel, value: f64) {
+        let place = match channel {
+            Channel::Rotation => &mut self.angle,
+            Channel::Scale => &mut self.even_scale,
+            Channel::ScaleX => &mut self.scale[0],
+            Channel::ScaleY => &mut self.scale[1],
+            Channel::X => &mut self.offset[0],
+            Channel::Y => &mut self.offset[1],
+            Channel::Opacity => &mut self.opacity,
+            _ => return,
+        };
+        *place = Some(value);
+    }
+
+    pub(super) fn over(&self, turn: Turn, opacity: f64, is_mirrored: bool, flips: bool) -> (Turn, f64) {
+        let sign = |is_turned: bool| if is_turned { -1.0 } else { 1.0 };
+        let [across, down] = self.scale.map(|scale| scale.or(self.even_scale));
+        let turn = Turn {
+            scale: [across.map_or(turn.scale[0], |across| across * sign(flips)), down.unwrap_or(turn.scale[1])],
+            angle: self.angle.unwrap_or(turn.angle),
+            offset: [self.offset[0].map_or(turn.offset[0], |across| across * sign(is_mirrored)), self.offset[1].unwrap_or(turn.offset[1])],
+        };
+        (turn, self.opacity.map_or(opacity, |opacity| opacity.clamp(0.0, 1.0)))
+    }
 }
 
 impl Blended for Turn {
@@ -1979,6 +2021,11 @@ impl Movers {
             .or_else(|| self.looped(e).filter(|track| track.has(super::LoopPart::Shadow)))
     }
 
+    pub(super) fn repeated(&self, e: u32) -> Option<&Playing> {
+        let motion = self.motions.get(&e).filter(|motion| motion.paint == self.paint && !motion.has_running_tracks())?;
+        motion.playing().filter(|playing| playing.source.repeats() && playing.source.plays_plainly() && !playing.is_paused())
+    }
+
     pub(super) fn line_loop(&self, e: u32) -> Option<&super::Loop> {
         let motion = self.motions.get(&e).filter(|motion| motion.paint == self.paint)?;
         motion.trim_loop().or_else(|| motion.looped().filter(|known| known.has(super::LoopPart::Line)))
@@ -2202,18 +2249,12 @@ fn play(playing: &Playing, traits: &Traits<'_>, shown: &mut Shown, theme: &Theme
     let mut shadow_opacity = None;
     let mut stroke_start = None;
     let mut stroke_end = None;
-    let mut scale = None;
-    let mut scale_x = None;
-    let mut scale_y = None;
+    let mut pose = KeyedPose::default();
     let mut width = None;
     let mut height = None;
     let mut line_width = None;
     let mut blur = None;
-    let mut rotation = None;
-    let mut offset_x = None;
-    let mut offset_y = None;
     let mut radius = None;
-    let mut opacity = None;
     let seen_any = playing.visit_values(
         progress,
         |channel| {
@@ -2227,17 +2268,10 @@ fn play(playing: &Playing, traits: &Traits<'_>, shown: &mut Shown, theme: &Theme
             Channel::StrokeEnd => stroke_end = Some(value),
             Channel::Blur => blur = Some(value),
             Channel::ShadowOpacity => shadow_opacity = Some(value),
-            Channel::Rotation => rotation = Some(value),
-            Channel::Scale => scale = Some(value),
-            Channel::ScaleX => scale_x = Some(value),
-            Channel::ScaleY => scale_y = Some(value),
-            Channel::X => offset_x = Some(value),
-            Channel::Y => offset_y = Some(value),
             Channel::Width => width = Some(value),
             Channel::Height => height = Some(value),
             Channel::CornerRadius => radius = Some(value),
-            Channel::StartAngle => {}
-            Channel::Opacity => opacity = Some(value),
+            _ => pose.note(channel, value),
         },
     );
     if shown.window.is_none() && !has_colors && !playing.source.turns() && !seen_any {
@@ -2262,21 +2296,7 @@ fn play(playing: &Playing, traits: &Traits<'_>, shown: &mut Shown, theme: &Theme
         shown.blur = Some(value.clamp(0.0, blur_limit));
     }
     shown.shadow_opacity = shadow_opacity.map(|value| value.clamp(0.0, 1.0));
-    if let Some(angle) = rotation {
-        shown.turn.angle = angle;
-    }
-    if let Some(across) = scale_x.or(scale) {
-        shown.turn.scale[0] = if traits.flips { -across } else { across };
-    }
-    if let Some(down) = scale_y.or(scale) {
-        shown.turn.scale[1] = down;
-    }
-    if let Some(across) = offset_x {
-        shown.turn.offset[0] = if traits.is_mirrored { -across } else { across };
-    }
-    if let Some(down) = offset_y {
-        shown.turn.offset[1] = down;
-    }
+    (shown.turn, shown.opacity) = pose.over(shown.turn, shown.opacity, traits.is_mirrored, traits.flips);
     playing.slide_with_matrix(&mut shown.turn, progress);
     if width.is_some() || height.is_some() {
         let Frame { x, y, .. } = shown.frame;
@@ -2289,9 +2309,6 @@ fn play(playing: &Playing, traits: &Traits<'_>, shown: &mut Shown, theme: &Theme
     }
     if has_colors && let Some(color) = playing.color(traits.is_shape, progress, theme) {
         shown.fill.color = Some(color);
-    }
-    if let Some(value) = opacity {
-        shown.opacity = value.clamp(0.0, 1.0);
     }
     true
 }

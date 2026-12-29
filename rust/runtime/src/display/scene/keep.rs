@@ -155,6 +155,7 @@ pub(super) struct Mark {
     pub loops: u32,
     pub fins: u32,
     pub arcs: u32,
+    pub awaited: u32,
     pub entering_media: u32,
     pub unseen: u32,
     pub moving_masks: u32,
@@ -249,6 +250,7 @@ impl Scene {
             loops: mark_len(self.loops.len()),
             fins: mark_len(self.fins.len()),
             arcs: mark_len(self.arcs.len()),
+            awaited: mark_len(self.awaited),
             entering_media: mark_len(self.entering_media.len()),
             unseen: mark_len(self.exits.unseen.len()),
             moving_masks: mark_len(self.moving_masks.len()),
@@ -298,6 +300,7 @@ impl Scene {
         let clean = self.wake == mark.wake
             && mark_len(self.fins.len()) == mark.fins
             && mark_len(self.arcs.len()) == mark.arcs
+            && mark_len(self.awaited) == mark.awaited
             && mark_len(self.filters.len()) == mark.filters
             && mark_len(self.matrices.len()) == mark.matrices
             && mark_len(self.glass_groups.len()) == mark.glass_groups
@@ -395,6 +398,7 @@ impl Scene {
         while self.loops.pop_if(|known| known.0 >= at as usize).is_some() {}
         while self.fins.pop_if(|fins| fins.first + super::super::spinner::Fins::COUNT > at).is_some() {}
         while self.arcs.pop_if(|known| known.0 >= at as usize).is_some() {}
+        while self.pulses.pop_if(|known| known.0 >= at as usize).is_some() {}
         while self.kept_ranges.pop_if(|kept| kept.first + kept.count > at).is_some() {}
     }
 

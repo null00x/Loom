@@ -1,6 +1,7 @@
 use super::finite::Tracks;
 use super::keyframes::{Channel, Playing};
-use super::motion::Turn;
+use super::Affine;
+use super::motion::{FRAME, KeyedPose, Turn};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,5 +227,52 @@ impl Loop {
                 [8.0, key, value * by, a, b, c, d]
             }));
         }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pulse {
+    pub element: u32,
+    movement: Loop,
+    turn: Turn,
+    opacity: f64,
+    pivot: [f64; 2],
+    clock: f64,
+}
+
+impl Pulse {
+    pub(super) fn of(element: u32, playing: &Playing, turn: Turn, opacity: f64, is_mirrored: bool, now: f64) -> Option<Self> {
+        let is_plain = playing.source.is_only_numbers()
+            && !playing.has(|channel| channel == Channel::Rotation || [LoopPart::Turn, LoopPart::Fade].iter().all(|part| part.code(channel).is_none()));
+        let movement = Loop::of(playing, turn, false, is_mirrored, 0., None, now, true).filter(|_| is_plain && turn.angle == 0.)?;
+        Some(Self { element, movement, turn, opacity, pivot: [0.; 2], clock: 0. })
+    }
+
+    pub(super) fn pose(&self, now: f64) -> Option<(Turn, f64)> {
+        let Movement::Keys { playing, is_mirrored } = &*self.movement.movement else { return None };
+        let mut pose = KeyedPose::default();
+        playing.visit_values(playing.progress(now)?, |_| true, |channel, value| pose.note(channel, value));
+        Some(pose.over(self.turn, self.opacity, *is_mirrored, false))
+    }
+
+    pub(super) fn about(self, pivot: [f64; 2]) -> Self {
+        Self { pivot, ..self }
+    }
+
+    pub(super) fn timed(&self, clock: f64) -> Self {
+        Self { clock, ..self.clone() }
+    }
+
+    pub fn turns(&self) -> bool {
+        self.movement.has(LoopPart::Turn)
+    }
+
+    pub fn at(&self, time: f64) -> Option<(Affine, f64)> {
+        let (turn, opacity) = self.pose(time - self.clock)?;
+        Some((turn.around(self.pivot), opacity))
+    }
+
+    pub fn rest(&self, time: f64) -> f64 {
+        self.movement.keys().and_then(|keys| keys.rest(time - self.clock, |_| true)).unwrap_or(0.).max(FRAME)
     }
 }

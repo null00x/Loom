@@ -1761,6 +1761,7 @@ impl DesktopPage {
     pub(super) fn put(&self, scene: &Scene, bounds: gpui::Bounds<gpui::Pixels>, Placing { x, y, opacity, background, .. }: Placing) -> Result<bool, Error> {
         let background = super::faded(background, opacity);
         let by = gpui::point(gpui::px(x), gpui::px(y));
+        let parts = scene.parts_now();
         let (zooms, is_seen, wait) = super::stage(|stage| {
             if !(stage.is_painting || self.root.redacting && stage.layers.is_in_panel()) || stage.blend.is_some() {
                 return Err(Error::Effect);
@@ -1791,8 +1792,9 @@ impl DesktopPage {
                     curve: gpui::CornerCurve::Circular,
                 });
             }
+            let first = stage.frame.items.len();
             let mut arcs = scene.arcs().iter().peekable();
-            for (at, item) in scene.items().iter().enumerate() {
+            for (at, item) in scene.items_with(&parts) {
                 let clip = (item.clip + by).intersect(&outer);
                 let shape = match &item.shape {
                     super::Shape::Specks(items) => Some(super::Shape::Specks(
@@ -1805,7 +1807,7 @@ impl DesktopPage {
                             })
                             .collect(),
                     )),
-                    super::Shape::Path(path, fill) => match arcs.next_if(|arc| arc.item == at) {
+                    super::Shape::Path(path, fill) => match arcs.next_if(|arc| Some(arc.item) == at) {
                         Some(arc) => stage.arc_or_clear(arc, path, by),
                         None => stage.placed_path(path, fill, by, scene.stops()),
                     },
@@ -1836,9 +1838,7 @@ impl DesktopPage {
             }
             stage.frame.specks += specks;
             stage.frame.page_text.push(self.presenter.blocks.clone());
-            stage.put_arcs(scene, by);
-            stage.put_blinks(scene, by, outer, opacity);
-            Ok((zooms, !shown.is_empty(), stage.put_cycles(scene)))
+            Ok((zooms, !shown.is_empty(), stage.put_parts(scene, parts, first, by, outer, opacity)))
         })?;
         if let Some(wait) = wait {
             crate::desktop::window::loom_host_wake(wait);

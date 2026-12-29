@@ -9,6 +9,7 @@ mod hidden;
 mod layer;
 mod drawing;
 mod part;
+use part::part_of_page;
 mod replay;
 pub(super) mod soft;
 

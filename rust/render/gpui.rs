@@ -354,7 +354,7 @@ impl Presenter {
         if let Some(recovery) = batch.recovery { self.recovery = recovery; }
         self.grouped_images = batch.grouped_images.into_inner();
         let mut effect_frames = batch.effect_frames;
-        let (sources, swapped, is_refused) = (batch.sources, batch.swapped, batch.is_refused.get());
+        let (sources, swapped, is_refused) = (batch.sources, batch.swapped, batch.is_refused.get() || batch.pulses != 0);
         let turns = stage(|s| s.take_turns(is_refused));
         self.reads_below = stage(|s| s.layers.reads_below());
         media::runtime_samples::swap(&mut self.samples);
@@ -362,7 +362,7 @@ impl Presenter {
         self.rows.swap(0, 1);
         let committed = compiled.map(|()| {
             let next = super::end();
-            self.turns = !is_refused && (!turns || next.frame.as_ref().is_some_and(|f| !f.arcs.is_empty() || !f.cycles.is_empty()));
+            self.turns = !is_refused && (!turns || next.turns_pages() || next.frame.as_ref().is_some_and(|f| !f.arcs.is_empty() || !f.cycles.is_empty()));
             self.exits.commit(list, &next, sources);
             self.swaps.commit(next.frame.clone(), swapped);
             let same_environment = compare.is_some() && self.last.is_some_and(|(previous, stamp)| {
@@ -570,6 +570,7 @@ struct Batch<'a> {
     arc: std::cell::Cell<Option<(loom_render::drawing::Endless, [f64; 2])>>,
     is_refused: std::cell::Cell<bool>,
     recovery: Option<Recovery>,
+    pulses: isize,
     hosted_depth: usize,
     host_path: Vec<u32>,
     airborne: Vec<(Vec<u32>, loom_render::geometry::Affine)>,
@@ -636,6 +637,7 @@ impl<'a> Batch<'a> {
             arc: Default::default(),
             is_refused: Default::default(),
             recovery: None,
+            pulses: 0,
             hosted_depth: 0,
             host_path: Vec::new(),
             airborne: Vec::new(),
@@ -918,6 +920,11 @@ impl<'a> Batch<'a> {
             super::loom_clip_pop();
         }
         Ok(())
+    }
+
+    fn await_pulses(&mut self, scene: &loom_render::drawing::Scene, commands: std::ops::Range<usize>) {
+        let part = self.part.filter(|_| self.hosted_depth == 0);
+        self.pulses += scene.pulses_in(commands).filter(|&at| part.is_none_or(|part| part.draws(at))).count() as isize;
     }
 
     fn draws_content(&self) -> bool {

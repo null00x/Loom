@@ -2480,6 +2480,23 @@ const CORNER_SPIN: &str = "4c4f4f4d040002000a746f704c656164696e67000000000002150
 const ROWS_SPIN: &str = "4c4f4f4d04000200092332303830323066660000000101020100061500020a0003280b00032800110003110005010a00033c0b000320000100010b0003300200011000022700061403000302030403060308030a030c030e03100312031403160318031a031c031e032003220324032628010001020000010100030001030c00020a0003a0010b00037801040500000700";
 const GLASS_SPIN: &str = "4c4f4f4d060005000663656e746572086d6174657269616c0672616469757305676c617373010202030000000000021500020a00033c0b00033c00020004020005010a0003780b00035057000800050403280100010000070000";
 const MIXED_SPIN: &str = "4c4f4f4d04000300092332303830323066660a746f704c656164696e670000000000051500020a0003500b00035000110003110005010a00033c0b00033c001500020a0003500b0003500002000302000502160004000000000000e03f2c000314020102020001020005020200030400000700";
+const DOTS: &str = "4c4f4f4d06000a000723666663633030056375727665086475726174696f6e076f70616369747906726570656174057363616c650574696d6573066c696e6561720a746f704c656164696e670206020304050607050203040506000000000003120006110005010a0003180b00031869000400000000000012406700040000000000001a4048000800050804666666666666e63f0604030204000000000000e83f04000000000000e83f0302020604030204666666666666e63f04666666666666e63f030206040300049a9999999999d93f04333333333333e33f030200120006110005010a0003180b00031869000400000000008032406700040000000000001a4048000801050804666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f0002000102000509020001020000070000";
+const HALF_DOT: &str = "4c4f4f4d06000b00092332303830323066660723666663633030056375727665086475726174696f6e076f70616369747906726570656174057363616c650574696d6573066c696e6561720a746f704c656164696e670106030405060708000000000003110003110005010a0003300b00032800120006110005020a0003180b00031869000400000000000012406700040000000000001a4048000800050904666666666666e63f0604030204000000000000e83f04000000000000e83f0302020604030204666666666666e63f04666666666666e63f030206040300049a9999999999d93f04333333333333e33f0302000200020200050a160004000000000000e03f020001020000070000";
+const ROUND_DOT: &str = "4c4f4f4d06000a00092332303830323066660723666663633030056375727665086475726174696f6e076f70616369747906726570656174057363616c65066c696e6561720a746f704c656164696e6701050304050607000000000003110003110005010a0003340b00033000120006110005020a0003180b00031869000400000000000012406700040000000000001a4048000800050804666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f00020005020005090a0003340b000330130003122a0002020001020000070000";
+const GLASS_DOT: &str = "4c4f4f4d06000c000723666663633030056375727665086475726174696f6e076f70616369747906726570656174057363616c65066c696e6561720663656e746572086d6174657269616c0672616469757305676c6173730205020304050602090a000000000002120006110005010a0003180b00031869000400000000000012406700040000000000001a4048000800050704666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f00020004020005080a0003780b00035057000801050b03280100010000070000";
+const DOT_UNDER_GLASS: &str = "4c4f4f4d06000d000723666663633030056375727665086475726174696f6e076f70616369747906726570656174057363616c65066c696e65617209233230383032306666086d6174657269616c0672616469757305676c6173730a746f704c656164696e670205020304050602090a000000000004120006110005010a0003180b00031869000400000000000012406700040000000000001a4048000800050704666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f00110003110005080a0003080b000308000200030a00033c0b00033c57000801050b031401010200010200050c020002030000070000";
+const COPIED_DOT: &str = "4c4f4f4d06000b000723666663633030056375727665086475726174696f6e076f70616369747906726570656174057363616c65066c696e6561720a746f704c656164696e6705636f756e7408726f746174696f6e0205020304050602090a000000000002120006110005010a0003180b00031869000400000000000012406700040000000000001a4048000800050704666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f00020004020005080a0003500b00035053000801030603b4010100010000070000";
+const EDGED_DOT: &str = "4c4f4f4d0600090007236666636330300723666666666666056375727665086475726174696f6e076f70616369747906726570656174066c696e6561720a746f704c656164696e670104030405060000000000021200081100050114000502150003040a0003180b00031869000400000000000012406700040000000000001a4048000800050704666666666666e63f06030302049a9999999999c93f03020200020001020005080100010000070000";
+const ENDS_DOT: &str = "4c4f4f4d06000a000723666663633030056375727665086475726174696f6e076f70616369747906726570656174057363616c650574696d6573066c696e6561720a746f704c656164696e670106020304050607000000000002120006110005010a0003180b00031869000400000000000012406700040000000000001a4048000800050804295c8fc2f528bc3f06030302049a9999999999d93f04cdccccccccccec3f03040603030204333333333333e33f030206030300049a9999999999d93f030200020001020005090100010000070000";
+const MOVING: &str = "4c4f4f4d06000b00092332303830323066660723666663633030056375727665086475726174696f6e076f70616369747906726570656174057363616c650574696d6573066c696e6561720a746f704c656164696e670206030405060708050304050607000000000007110003110005010a0003a0010b000330001500020a0003280b00032800120006110005020a0003180b000318690003326700040000000000001a4048000800050904666666666666e63f06040302030003000302020604030204666666666666e63f04666666666666e63f030206040300049a9999999999c93f04333333333333d33f030200200005760000770003040a0003280b0003286900035800120006110005020a0003180b00031869000384016700040000000000001a4048000801050904666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f001500030a0003280b000328690003a001000200010200050a06000102030405060000070000";
+const ROWS_DOT: &str = "4c4f4f4d06000a0007233333393065630723666666666666056375727665086475726174696f6e076f70616369747906726570656174057363616c65066c696e6561720923323038303230666601050304050607000000030102010902000003040604000300060508080005010709000502090200000304060400030006050808000502070900050100061200061101010a0003180b00031869000400000000000012406700040000000000001a4048000800050804666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f00110003110005090a00033c0b00032000010003010003000b0003301101020200011000022700061403000302030403060308030a030c030e03100312031403160318031a031c031e032003220324032628010001020000010100030001030c00020a0003a0010b0003780104050000070000";
+const PARTS_DOT: &str = "4c4f4f4d06000c000723666663633030056375727665086475726174696f6e076f70616369747906726570656174057363616c65066c696e65617207233334633735390923323038303230666607236666336233300a746f704c656164696e6701050203040506000000000006120007110005010a0003180b00031869000400000000000012406700040000000000001a4048000800050704666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63fed000200120006110005080a0003180b00031869000400000000008038406700040000000000001a4048000800050704666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f00110003110005090a0003280b000328001200061100050a0a0003180b00031869000400000000000012406700040000000000000c4048000800050704666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f000200040200050b6900035867000308c900020202030200010200050b03000104050000070000";
+const FAR_DOT: &str = "4c4f4f4d06000a000723666663633030056375727665086475726174696f6e076f70616369747906726570656174057363616c65066c696e65617207233334633735390a746f704c656164696e6701050203040506000000000003120006110005010a0003180b00031869000400000000000012406700040000000000001a4048000800050704666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f00120006110005080a0003180b000318690003a0066700040000000000001a4048000800050704666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f0002000102000509020001020000070000";
+const DOT_BLINKS: &str = "4c4f4f4d06000b000723666663633030056375727665086475726174696f6e076f70616369747906726570656174057363616c65066c696e656172047469636b07233334633735390a746f704c656164696e6701050203040506000000000004120006110005010a0003180b00031869000400000000000012406700040000000000001a4048000800050704666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f001700051d0005080a0003080b0003206900032c6700030800120006110005090a0003180b00031869000400000000004041406700040000000000001a4048000800050704666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f000200010200050a03000102030000070000";
+const DOT_COMES: &str = "4c4f4f4d09000d00066973417761790474696e7407236666636330300723666633623330056375727665086475726174696f6e076f70616369747906726570656174057363616c65066c696e65617207233334633735390a746f704c656164696e670105050607080900020102020503000601010105010008040003a0060705000400000000008038400100043333333333332440010005040100049a9999999999244001000101020c00020000010001030c0004000001000005031200061101000a0003180b00031869000400000000000012406700040000000000001a4048000800050a04666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f001200061100050b0a0003180b0003186901016700040000000000001a4048000800050a04666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f000200020200050c0b0700020001020000070000";
+const DOT_MENDS: &str = "4c4f4f4d09000d0006747970696e670723666663633030056375727665086475726174696f6e076f70616369747906726570656174057363616c65066c696e6561720923323038303230666607233334633735390a746f704c656164696e67072366663362333001050304050607000101020003010100010004666666666666244001000101010c000100000100000208120006110005020a0003180b00031869000400000000000012406700040000000000001a4048000800050804666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f00110003110005090a00033c0b000320001200061100050a0a0003180b00031869000400000000008038406700040000000000001a4048000800050804666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f000200020200050b160004000000000000e03f02010213000001030f000126010001041200061100050c0a0003180b000318690003a0066700040000000000001a4048000800050804666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f000200020200050b0b070003000506070000070000";
+const DOT_LEAVES: &str = "4c4f4f4d09000a0006747970696e670723666663633030056375727665086475726174696f6e076f70616369747906726570656174057363616c65066c696e6561720923323038303230666601050304050607000101020003010100010004666666666666244001000101010c000100000100000205120006110005020a0003180b00031869000400000000000012406700040000000000001a4048000800050804666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f0013000001000f00012601000101110003110005090a00033c0b00032000000002010003000b0700020203040000070000";
+const DOT_PRESSED: &str = "4c4f4f4d09000b000663686f73656e07233333393065630723666666666666056375727665086475726174696f6e076f70616369747906726570656174057363616c65066c696e6561720a746f704c656164696e67010504050607080001010100040501000804000502070500050305010008040005030705000502010004666666666666244001000201010c0002000001000003031100031101000a0003780b000330001200061101010a0003180b00031869000400000000000012406700040000000000001a4048000800050904666666666666e63f060304000000000000e83f030204000000000000e83f02060304666666666666e63f030204666666666666e63f000200020200050a0b0700020001020000070000";
 
 #[derive(Clone, Copy, Debug)]
 struct Page {
@@ -2490,9 +2507,11 @@ struct Page {
     is_dark: bool,
     is_late: bool,
     is_behind: bool,
+    is_split: bool,
+    is_calm: bool,
 }
 
-const PAGE: Page = Page { document: SPIN, at: [0., 0., 1., 1.], radius: 0., back: 0, is_dark: false, is_late: false, is_behind: false };
+const PAGE: Page = Page { document: SPIN, at: [0., 0., 1., 1.], radius: 0., back: 0, is_dark: false, is_late: false, is_behind: false, is_split: false, is_calm: false };
 
 thread_local! {
     static SPINS: Cell<Option<(u64, Page)>> = const { Cell::new(None) };
@@ -2504,7 +2523,10 @@ extern "C" fn draw_page(_: f32, _: f32, scale: f32, time: f64) {
     STAGED.set(STAGED.get() + 1);
     loom_quad(0., 0., 120., 90., 0., 0., 0., 0., 0x1c2733ff, 0., 0);
     block(4., 4., 60., 40., 0x3390ecff);
-    let Some((page, Page { at: [x, y, zoom, opacity], radius, back, is_late, .. })) = SPINS.get() else { return };
+    let Some((page, Page { document, at: [x, y, zoom, opacity], radius, back, is_late, is_split, .. })) = SPINS.get() else { return };
+    if document == DOT_BLINKS {
+        loom_host_page_blink(c"tick".into(), 0xffffffff, 10., 0.1);
+    }
     if !is_late {
         ADVANCED.set(ADVANCED.get() + 1);
         let tick = [b"LPI0".as_slice(), &time.to_le_bytes()].concat();
@@ -2514,10 +2536,16 @@ extern "C" fn draw_page(_: f32, _: f32, scale: f32, time: f64) {
     if distance != 0 {
         scroll_page(page, scale.into(), time, distance);
     }
-    loom_host_page_begin();
     let [left, top, right, bottom] = [x, y, x + 200. * zoom, y + 100. * zoom].map(|v| f64::from(v * scale));
-    assert!(radius == 0. || loom_host_page_clip(left, top, right, bottom, radius, radius, radius, radius, false));
-    assert!(loom_host_page_place(page, 200., 100., scale, x, y, zoom, opacity.into(), false, back));
+    for part in 0..if is_split { 3 } else { 1 } {
+        loom_host_page_begin();
+        loom_host_page_part(part, if is_split { 6 } else { 0 });
+        assert!(radius == 0. || loom_host_page_clip(left, top, right, bottom, radius, radius, radius, radius, false));
+        assert!(loom_host_page_place(page, 200., 100., scale, x, y, zoom, opacity.into(), false, if part == 0 { back } else { 0 }));
+        if is_split && part < 2 {
+            block(x, y + 10., 60., 4., 0x8855_ccff);
+        }
+    }
 }
 
 fn scroll_page(page: u64, scale: f64, time: f64, distance: i64) {
@@ -2533,7 +2561,7 @@ struct PageStand(Stand);
 
 impl PageStand {
     fn new(page: Page, scale: f32) -> Self {
-        SPINS.set(Some((super::tests::open_page_with(page.document, scale.into(), u8::from(page.is_dark) | if page.is_behind { 64 } else { 0 }), page)));
+        SPINS.set(Some((super::tests::open_page_with(page.document, scale.into(), u8::from(page.is_dark) | u8::from(page.is_calm) << 2 | u8::from(page.is_behind) << 6), page)));
         Self(Stand::of(draw_page, scale))
     }
 
@@ -2596,6 +2624,22 @@ fn a_spinner_of_a_rust_page_shows_what_a_whole_frame_shows() {
         (Page { document: CORNER_SPIN, ..PAGE }, 0),
         (Page { document: CORNER_SPIN, radius: 50., ..PAGE }, 0),
         (Page { document: CORNER_SPIN, radius: 50., back: 0x2040_60ff, ..PAGE }, 0),
+        (Page { document: DOTS, ..PAGE }, 1),
+        (Page { document: DOTS, at: [10.3, 7.7, 1., 1.], ..PAGE }, 1),
+        (Page { document: DOTS, at: [-9., 3., 1.3, 0.5], back: 0x2040_60ff, ..PAGE }, 1),
+        (Page { document: DOTS, radius: 14., back: 0x2040_60ff, ..PAGE }, 1),
+        (Page { document: HALF_DOT, ..PAGE }, 7),
+        (Page { document: ROUND_DOT, ..PAGE }, 0),
+        (Page { document: ROUND_DOT, at: [0.4, 0.3, 1., 1.], ..PAGE }, 0),
+        (Page { document: GLASS_DOT, ..PAGE }, 0),
+        (Page { document: DOT_UNDER_GLASS, ..PAGE }, 0),
+        (Page { document: COPIED_DOT, ..PAGE }, 0),
+        (Page { document: EDGED_DOT, ..PAGE }, 7),
+        (Page { document: MOVING, ..PAGE }, 1),
+        (Page { document: FAR_DOT, ..PAGE }, 0),
+        (Page { document: PARTS_DOT, is_split: true, ..PAGE }, 0),
+        (Page { document: PARTS_DOT, is_split: true, at: [10.3, 7.7, 1.3, 1.], back: 0x2040_60ff, ..PAGE }, 0),
+        (Page { document: MOVING, at: [-9., 3., 1.3, 0.5], back: 0x2040_60ff, ..PAGE }, 1),
     ];
     for (at, scale) in [1., 1.25, 1.5, 2.].into_iter().enumerate() {
         for (page, most) in pages {
@@ -2617,10 +2661,9 @@ fn a_spinner_of_a_rust_page_shows_what_a_whole_frame_shows() {
     }
 }
 
-#[test]
-fn a_spinner_of_a_rust_page_keeps_its_turn_over_a_pause() {
+fn keeps_its_turn_over_a_pause(page: Page) {
     let _guard = exclusive();
-    let mut stand = PageStand::new(PAGE, 2.);
+    let mut stand = PageStand::new(page, 2.);
     let steps = [1, 2, 9, 40, 41, 2000];
     let mut shown = Vec::new();
     for (at, step) in steps.into_iter().enumerate() {
@@ -2639,8 +2682,18 @@ fn a_spinner_of_a_rust_page_keeps_its_turn_over_a_pause() {
     }
     drop(stand);
     for (step, shown) in steps.into_iter().zip(shown) {
-        assert!(page_without_turns(PAGE, 2., moment(step)) == shown, "step {step}");
+        assert!(page_without_turns(page, 2., moment(step)) == shown, "step {step}");
     }
+}
+
+#[test]
+fn a_spinner_of_a_rust_page_keeps_its_turn_over_a_pause() {
+    keeps_its_turn_over_a_pause(PAGE);
+}
+
+#[test]
+fn dots_of_a_rust_page_keep_their_time_over_a_pause() {
+    keeps_its_turn_over_a_pause(Page { document: DOTS, ..PAGE });
 }
 
 #[test]
@@ -2656,7 +2709,7 @@ fn a_spinner_of_a_rust_page_stands_still_in_a_window_behind_another() {
 #[test]
 fn a_spinner_of_a_rust_page_leaves_no_pictures_behind() {
     let _guard = exclusive();
-    for page in [PAGE, Page { document: GLASS_SPIN, ..PAGE }, Page { document: MIXED_SPIN, ..PAGE }] {
+    for page in [PAGE, Page { document: GLASS_SPIN, ..PAGE }, Page { document: MIXED_SPIN, ..PAGE }, Page { document: DOTS, ..PAGE }] {
         let mut stand = PageStand::new(page, 1.);
         (1..=30).for_each(|step| stand.0.pass(moment(step)));
         let kept = cached_held_pictures();
@@ -2668,10 +2721,10 @@ fn a_spinner_of_a_rust_page_leaves_no_pictures_behind() {
 #[test]
 fn spinners_in_a_list_of_a_rust_page_turn_while_it_scrolls() {
     let _guard = exclusive();
-    for scale in [1., 1.5, 2.] {
+    for (document, scale) in [ROWS_SPIN, ROWS_DOT].into_iter().flat_map(|document| [1., 1.5, 2.].map(|scale| (document, scale))) {
         let [turned, built] = [false, true].map(|refuses| {
             REFUSES.set(refuses);
-            let mut stand = PageStand::new(Page { document: ROWS_SPIN, ..PAGE }, scale);
+            let mut stand = PageStand::new(Page { document, ..PAGE }, scale);
             let shown: Vec<_> = (1..=24).map(|step| {
                 let distance = [0, 0, 5, 0, 31, 0, 0, -9][step as usize % 8];
                 SCROLL.set(distance);
@@ -2849,4 +2902,153 @@ fn narrowing_window_before_restage_does_not_stage_old_width() {
     let pixels = stand.pixels();
     let at = (20 * 80 + 70) * 4;
     assert_eq!(&pixels[at..at + 4], &[0, 0, 255, 255]);
+}
+
+#[test]
+fn a_dot_of_a_rust_page_rests_when_its_rounds_are_over() {
+    let _guard = exclusive();
+    let page = Page { document: ENDS_DOT, ..PAGE };
+    let mut stand = PageStand::new(page, 2.);
+    let before = stand.0.painted().0;
+    let shown: Vec<_> = (1..=9).map(|step| {
+        stand.0.pass(moment(step));
+        stand.0.pixels()
+    }).collect();
+    let after = stand.0.painted();
+    assert!((1..=2).contains(&(after.0 - before)), "built {} times", after.0 - before);
+    (10..=40).for_each(|step| stand.0.pass(moment(step)));
+    assert_eq!(stand.0.painted(), after);
+    drop(stand);
+    assert!(shown[..5].windows(2).all(|pair| pair[0] != pair[1]));
+    for (step, shown) in (1..).zip(&shown) {
+        assert!(page_without_turns(page, 2., moment(step)) == *shown, "step {step}");
+    }
+}
+
+#[test]
+fn dots_of_a_rust_page_go_with_their_row_and_take_its_colors() {
+    let _guard = exclusive();
+    let cases = [(DOT_LEAVES, false, &[5][..]), (DOT_PRESSED, true, &[5]), (DOT_COMES, true, &[3, 8])];
+    for ((document, stays, changes), scale) in cases.into_iter().flat_map(|case| [1., 1.5].map(|scale| (case, scale))) {
+        let [moved, built] = [false, true].map(|refuses| {
+            REFUSES.set(refuses);
+            let mut stand = PageStand::new(Page { document, ..PAGE }, scale);
+            let shown: Vec<_> = (1..=12).map(|step| {
+                let before = stand.0.painted();
+                stand.0.pass(moment(step));
+                let after = stand.0.painted();
+                (stand.0.pixels(), (after.0 - before.0, after.1 - before.1))
+            }).collect();
+            REFUSES.set(false);
+            shown
+        });
+        for (step, (moved, built)) in (1..).zip(moved.iter().zip(&built)) {
+            assert!(moved.0 == built.0, "step {step} at {scale}");
+            assert_eq!(moved.1, (u32::from(changes.contains(&step)), u32::from(stays || step <= 5)), "step {step} at {scale}");
+        }
+    }
+}
+
+fn fly_last_stack() {
+    let list = |items: &[Vec<u8>]| [vec![6], (items.len() as u32).to_le_bytes().to_vec(), items.concat()].concat();
+    let page = SPINS.get().unwrap().0;
+    let way = loom_bridge::with_page_snapshot(page, |s| {
+        let all = s.session.instances();
+        let last = all.iter().rposition(|item| item.kind == loom_render::Kind::ZStack as u8);
+        let mut way = Vec::new();
+        let mut next = last;
+        while let Some(at) = next {
+            let node = [vec![3], i64::from(all[at].node.0).to_le_bytes().to_vec()].concat();
+            way.splice(0..0, [node, [vec![3], vec![0; 8]].concat(), vec![0]]);
+            next = all[at].parent.map(|parent| parent as usize);
+        }
+        way
+    }).unwrap();
+    let name = [vec![5], 7_u32.to_le_bytes().to_vec(), b"conceal".to_vec()].concat();
+    let request = [b"LPI1".to_vec(), list(&[name, list(&[]), list(&[list(&way)])])].concat();
+    let answer = loom_bridge::loom_page_observe(page, request.as_ptr(), request.len());
+    assert_eq!(answer.state, 0);
+    loom_bridge::loom_bridge_free(answer.id);
+}
+
+#[test]
+fn a_dot_in_a_flying_view_of_a_rust_page_goes_on() {
+    let _guard = exclusive();
+    let page = Page { document: PARTS_DOT, ..PAGE };
+    for scale in [1., 1.5] {
+        let [moved, built] = [false, true].map(|refuses| {
+            REFUSES.set(refuses);
+            let mut stand = PageStand::new(page, scale);
+            fly_last_stack();
+            stand.0.repaint();
+            let is_flying = loom_bridge::with_page_snapshot(SPINS.get().unwrap().0, |s| s.display.drawing().is_some_and(|scene| scene.airborne > 0));
+            assert_eq!(is_flying, Some(true));
+            let before = stand.0.painted().0;
+            let shown: Vec<_> = (1..=7).map(|step| {
+                stand.0.pass(moment(step));
+                stand.0.pixels()
+            }).collect();
+            REFUSES.set(false);
+            (shown, stand.0.painted().0 - before)
+        });
+        assert!(moved.0.windows(2).all(|pair| pair[0] != pair[1]));
+        assert!(moved.0 == built.0, "at {scale}");
+        assert_eq!((moved.1, built.1), (0, 7), "at {scale}");
+    }
+}
+
+#[test]
+fn a_dot_beside_a_blinking_part_of_a_rust_page_goes_on() {
+    let _guard = exclusive();
+    let page = Page { document: DOT_BLINKS, ..PAGE };
+    let [moved, built] = [false, true].map(|refuses| {
+        REFUSES.set(refuses);
+        let mut stand = PageStand::new(page, 1.);
+        let before = stand.0.painted().0;
+        let shown: Vec<_> = (1..=7).map(|step| {
+            stand.0.pass(moment(step));
+            stand.0.pixels()
+        }).collect();
+        REFUSES.set(false);
+        (shown, stand.0.painted().0 - before)
+    });
+    let at = (12 * 120 + 24) * 4;
+    assert!(moved.0.iter().any(|shown| shown[at..at + 4] != moved.0[0][at..at + 4]));
+    assert!(moved.0 == built.0);
+    assert_eq!((moved.1, built.1), (0, 7));
+}
+
+#[test]
+fn dots_of_a_calm_rust_page_rest() {
+    let _guard = exclusive();
+    let page = Page { document: DOTS, is_calm: true, ..PAGE };
+    let mut stand = PageStand::new(page, 1.5);
+    let (before, first) = (stand.0.painted(), stand.0.pixels());
+    for step in 1..=7 {
+        stand.0.pass(moment(step));
+        assert!(stand.0.pixels() == first, "step {step}");
+    }
+    assert_eq!(stand.0.painted(), before);
+    drop(stand);
+    assert!(page_without_turns(page, 1.5, moment(7)) == first);
+    assert!(page_without_turns(Page { is_calm: false, ..page }, 1.5, moment(7)) != first);
+}
+
+#[test]
+fn a_rust_page_tries_a_refused_dot_again_only_after_a_while() {
+    let _guard = exclusive();
+    let page = Page { document: DOT_MENDS, ..PAGE };
+    let mut stand = PageStand::new(page, 1.5);
+    let shown: Vec<_> = (1..=60).map(|step| {
+        let before = stand.0.painted().0;
+        stand.0.pass(moment(step));
+        (stand.0.pixels(), stand.0.painted().0 - before)
+    }).collect();
+    drop(stand);
+    let built = shown.iter().rposition(|(_, built)| *built != 0).unwrap();
+    assert!((5..20).contains(&built), "built until {built}");
+    assert!(shown[..built].iter().all(|(_, built)| *built == 1));
+    for (step, (shown, _)) in (1..).zip(&shown) {
+        assert!(page_without_turns(page, 1.5, moment(step)) == *shown, "step {step}");
+    }
 }

@@ -44,6 +44,7 @@ pub(crate) struct Naps {
 pub(super) struct Visit {
     nap: Nap,
     commands: usize,
+    awaited: usize,
     wake: Option<f64>,
 }
 
@@ -369,14 +370,17 @@ impl PageLayout {
         Some(Some(Visit {
             nap: Nap { element: e, first, end: first, inner },
             commands: into.commands.len(),
+            awaited: into.awaited,
             wake: into.wake.take(),
         }))
     }
 
     pub(super) fn end_visit(&mut self, e: u32, visit: Visit, into: &mut Scene) {
-        let rests = into.wake.is_none()
-            && into.is_complete()
-            && into.commands.len() == visit.commands;
+        let is_empty = into.is_complete() && into.commands.len() == visit.commands;
+        let rests = is_empty && into.wake.is_none() && into.awaited == visit.awaited;
+        if is_empty {
+            into.awaited = visit.awaited;
+        }
         into.wake = match (into.wake, visit.wake) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
