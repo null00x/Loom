@@ -528,10 +528,11 @@ final class RustHostedPage {
     func giveLayers(of screen: Screen) -> Bool {
         var slots: [ObjectIdentifier: [Value]] = [:]
         if !screen.painter.layers.isEmpty, let handle { screen.hostingView?.media(on: handle) { slots[ObjectIdentifier($1)] = [.int(Int(truncatingIfNeeded: $0))] } }
+        let pages = Dictionary(uniqueKeysWithValues: screen.layerPages.enumerated().map { ($1.0, $0) })
         return give("hostLayers", slots: slots) { way in
             screen.painter.layers.values.compactMap { e, parts, isSeen in
                 guard let e, !parts.isEmpty || !isSeen, screen.painter.artworks[Painter.source(e)] == nil, let way = way(e) else { return nil }
-                return .list([.list(way), .list(parts.contains { $0.dust != nil || $0.document != nil } ? [] : parts.map(\.told))])
+                return .list([.list(way), .list(parts.contains { $0.dust != nil } ? [] : parts.map { $0.told(with: pages) })])
             }
         }
     }
@@ -764,9 +765,8 @@ extension Screen {
         if frameRoot?.flights?.isIdle == false, frameRoot === self || document.hasFlightTargets || document.uses(.flightSource) { return "a view flies" }
         if !scrollActions.isIdle && !runtime.hasGeometryBindings || wheelRoll != nil || hostedPage == nil && (elasticEdge != nil || painter.scrolled.map { indicator($0.element) > 0 } == true) { return "scrolling" }
         if !pageSwipes.isEmpty || !slides.isEmpty || hostedPage == nil && painter.strips.contains(where: { $0.element?.revealAnimationFrom.isNaN == false }) { return "pages turn" }
-        if !nested.isEmpty { return "child page" }
         if runtime.pageResourceLists == nil { return "prepared rows" }
-        if embedded != nil || !inLayers.isEmpty || painter.art != nil, document.nodes.contains(where: { $0.kind == .media }) { return "embedded media" }
+        if embedded != nil || painter.art != nil, document.nodes.contains(where: { $0.kind == .media }) { return "embedded media" }
         let pictures = painter.layers.values.compactMap { e, parts, _ in e.map { (source: Painter.source($0), id: LayerPart.picture(of: parts, filling: $0.frame.size)) } }
         painter.artworks = Dictionary(grouping: pictures, by: \.source).compactMapValues { same in Set(same.map(\.id)).count == 1 ? same[0].id : nil }
         if painter.menu != nil || painter.field != nil || painter.timeEntry != nil { return "open menu or field" }
@@ -829,6 +829,7 @@ extension Screen {
         guard held.followPage(at: paths.map(\.offset)) else { return held.reason ?? "scroll path of another page" }
         painter.rowMoves.removeSettled(at: time)
         guard held.ring(focused) else { return "keyboard focus" }
+        prepareLayers(scale: scale, time: time)
         guard held.giveLayers(of: self) else { return held.reason ?? "layers of the app" }
         guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self) else { return held.reason ?? "moved rows" }
         guard held.uncover(type.spoilers) else { return held.reason ?? "uncovered text" }

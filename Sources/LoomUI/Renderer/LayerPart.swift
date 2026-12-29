@@ -30,11 +30,14 @@ struct LayerPart {
         return shown.count == 1 && isWhole && isPlain && part.radii == Radii() && part.cuts.isEmpty && part.opacity == 1 && part.arrival == 1 && part.turn == 0 ? part.picture : nil
     }
 
-    var told: Value {
+    static func placement(_ frame: CGRect, _ scale: CGSize) -> Affine { .scale(scale.width, scale.height).then(.translation(Double(frame.minX), Double(frame.minY))) }
+
+    func told(with pages: [String: Int]) -> Value {
         func box(_ rect: CGRect, _ radii: Radii) -> Value { .list([.list(rect.told), .list([radii.tl, radii.tr, radii.br, radii.bl].map(Value.double)), .bool(radii.isSmooth)]) }
         let pictures = [picture, leaving].map { $0.map { Value.list([.int(Int($0)), .int(Int(loom_image_stamp($0)))]) } ?? .null }, inks = [fill, tint].map { $0?.told ?? .null }
         let mix = blend.map { Value.list([.int(Int($0.mode)), .bool($0.linear)]) } ?? .null, area = ground.map { Value.list($0.told) } ?? .null
-        return .list(pictures + [.double(arrival)] + inks + [box(shape, radii), area, .list(pictureFrame.told), .double(opacity), .double(turn), mix, .list(cuts.map { box($0.rect, $0.radii) })])
+        let page = document.flatMap { place in pages[place.name].map { Value.list([.int($0), .list(place.frame.told), .double(Double(place.scale.width)), .double(Double(place.scale.height))]) } } ?? .null
+        return .list(pictures + [.double(arrival)] + inks + [box(shape, radii), area, .list(pictureFrame.told), .double(opacity), .double(turn), mix, .list(cuts.map { box($0.rect, $0.radii) }), page])
     }
 
     func draw(on canvas: Canvas, at origin: CGPoint, in window: CGRect, time: Double, embed: Embed) -> Bool {
@@ -64,8 +67,7 @@ struct LayerPart {
         if let dust { c.clipping(shape, radii) { moves = dust($0, window) } }
         if let document {
             c.clipping(shape, radii) { inner in
-                let placement = Affine.scale(document.scale.width, document.scale.height).then(.translation(Double(document.frame.minX), Double(document.frame.minY)))
-                embed(document.name, inner.moved(placement), CGRect(origin: .zero, size: document.frame.size))
+                embed(document.name, inner.moved(Self.placement(document.frame, document.scale)), CGRect(origin: .zero, size: document.frame.size))
             }
         }
         guard let picture else { return moves }

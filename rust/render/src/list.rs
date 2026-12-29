@@ -231,6 +231,7 @@ pub struct Whole<'a> {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DisplayList<'a> {
     pub commands: &'a [Command],
+    pub content: Option<crate::runtime::RuntimeFrame<'a>>,
     pub paths: &'a [Path],
     pub verbs: &'a [u8],
     pub coordinates: &'a [f32],
@@ -324,7 +325,7 @@ fn opacity_ok(value: f32) -> bool {
 
 impl DisplayList<'_> {
     pub fn validate(&self) -> Result<(), Error> {
-        self.validate_layers(0)
+        self.validate_layers(self.content.map_or(0, |content| content.display.layers.len()))
     }
 
     pub(crate) fn validate_layers(&self, layers: usize) -> Result<(), Error> {

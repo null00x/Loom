@@ -29,7 +29,7 @@ mod found;
 pub use found::FoundMark;
 pub(crate) use found::FoundMarks;
 mod host_layers;
-pub use host_layers::{HostLayer, HostPicture};
+pub use host_layers::{HostLayer, HostPage, HostPicture};
 mod uncover;
 pub(crate) use uncover::{Hidden, UncoveredTexts};
 mod text_roll;

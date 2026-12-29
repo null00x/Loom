@@ -1,5 +1,5 @@
 use super::{input::{integer, number}, row_ways};
-use loom_runtime::{display::{HostLayer, HostPicture, Shell}, identity::InstanceId, page::Page, session::Input};
+use loom_runtime::{display::{HostLayer, HostPage, HostPicture, Shell}, identity::InstanceId, page::Page, session::Input};
 
 type Frame = loom_runtime::model::Frame;
 
@@ -16,7 +16,7 @@ pub(super) fn read(page: &Page<'_>, layers: &[Input<'_>]) -> Option<Vec<(Instanc
 }
 
 fn part_of(part: Input<'_>) -> Option<HostLayer> {
-    let Input::List(&[picture, leaving, arrival, fill, tint, shape, ground, image, opacity, turn, blend, Input::List(cuts)]) = part else {
+    let Input::List(&[picture, leaving, arrival, fill, tint, shape, ground, image, opacity, turn, blend, Input::List(cuts), page]) = part else {
         return None;
     };
     Some(HostLayer {
@@ -35,6 +35,10 @@ fn part_of(part: Input<'_>) -> Option<HostLayer> {
             _ => None,
         })?,
         cuts: cuts.iter().map(|&cut| shell(cut)).collect::<Option<_>>()?,
+        page: given(page, |page| match page {
+            Input::List(&[child, place, across, down]) => Some(HostPage { child: integer(child)?, frame: frame(place)?, scale: [finite(across)?, finite(down)?] }),
+            _ => None,
+        })?,
     })
 }
 

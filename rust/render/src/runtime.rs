@@ -265,6 +265,12 @@ pub struct RuntimeFrame<'a> {
     pub resources: &'a dyn Bindings,
 }
 
+impl std::fmt::Debug for RuntimeFrame<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RuntimeFrame").field("layers", &self.display.layers).finish_non_exhaustive()
+    }
+}
+
 impl<'a> RuntimeFrame<'a> {
     pub fn has_hosted_content(&self, instance: u32) -> bool {
         self.hosted(instance).is_some() || self.hosted_picture(instance).is_some()
@@ -384,7 +390,7 @@ impl Input<'_> {
                     && matches!(self, Self::Runtime(_))
             })
             .map(|l| l.clip);
-        let layout = frame.resources.layout();
+        let layout = frame.resources.layout().filter(|_| display.surface().is_some());
         let mut last = 0;
         for layer in &display.layers {
             if layout.is_some_and(|p| p.element(layer.instance as usize) != Some(layer.element)) {

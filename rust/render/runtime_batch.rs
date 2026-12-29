@@ -97,7 +97,7 @@ fn plain_layers(
     let display = frame.display;
     let layout = frame.resources.layout();
     let pose = |layer: &DisplayLayer| {
-        layout.map_or_else(Pose::default, |l| {
+        layout.filter(|_| display.surface().is_some()).map_or_else(Pose::default, |l| {
             loom_render::runtime::layer_pose(l, layer)
         })
     };
@@ -754,6 +754,7 @@ pub(super) fn drawing(
     nested.remaining = batch.remaining;
     nested.depth = batch.depth;
     nested.blend = batch.blend;
+    nested.hosted_depth = batch.hosted_depth;
     nested.clips[..batch.depth].copy_from_slice(&batch.clips[..batch.depth]);
     if let Some(t) = exact {
         nested.exact(t, list.commands, opacity)?;

@@ -1,7 +1,7 @@
 use crate::{
     Frame, TableRange,
     list::{BoxShape, DisplayList, Error, Picture, TextLine},
-    runtime::{Align, Bindings, Display, DisplayLayer, PageLayout, Rgba},
+    runtime::{Align, Bindings, Display, DisplayLayer, PageLayout, Rgba, RuntimeFrame},
 };
 use loom_runtime::display::ThumbGlass;
 
@@ -100,7 +100,9 @@ impl Bindings for Prepared<'_> {
     }
 
     fn step_fills(&self, instance: u32) -> Option<DisplayList<'_>> {
-        self.steps.iter().find(|p| p.0 == instance).map(|p| p.1.list())
+        let fills = &self.steps.iter().find(|p| p.0 == instance)?.1;
+        let content = fills.content.as_ref().map(|display| RuntimeFrame { display, resources: self });
+        Some(DisplayList { content, ..fills.list() })
     }
 
     fn raises_thumbs(&self) -> bool {

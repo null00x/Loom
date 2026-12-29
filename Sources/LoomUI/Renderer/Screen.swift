@@ -66,7 +66,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         } else {
             if let reason = updateHostedPage(size, scale: scale, time: time) { return decline(reason) }
             guard let handle = hostedPage?.handle else { return decline("hosted page lost") }
-            page = (handle, [])
+            page = (handle, layerPages)
         }
         #endif
         rustPageTime = (time, clock.uptime())
@@ -82,8 +82,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         _ = dressByState()
         Screen.placingRustPage = self
-        images.beginFrame()
-        defer { Screen.placingRustPage = nil; images.endFrame() }
+        let layered = nested.filter { inLayers[$0.key] != nil && $0.value.drawsRustPage }.map(\.value), drawn = [self] + layered
+        drawn.forEach { $0.images.beginFrame() }
+        defer { Screen.placingRustPage = nil; drawn.forEach { $0.images.endFrame() } }
         loom_host_page_begin()
         guard page.children.allSatisfy({ loom_host_page_child($0, $1) }) else { return decline("invalid hosted page") }
         hostingView?.media(on: page.handle) { id, slot in
@@ -96,15 +97,48 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             fallbackReason = "display or native resource unavailable"
             return false
         }
-        fallbackReason = nil
-        drawsRustPage = true
+        settleRustPage(page.handle, size, scale: scale, time: time)
         if parent == nil { closeStaleMenu() }
         if frameRoot === self, let flights = painter.flights {
             painter.time = time
             flights.paint(on: canvas, in: self)
             if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
         }
-        rustPagePlace = page.children.isEmpty ? (page.handle, size, scale) : nil
+        if parent == nil, let tip = tooltip { painter.paint(tooltip: tip.text, at: tip.at, in: size, tip.palette, on: canvas) }
+        for child in layered {
+            if let handle = child.hostedPage?.handle { child.settleRustPage(handle, child.size, scale: scale, time: time) }
+            child.finishRustPage(at: time)
+        }
+        return true
+    }
+
+    private var hearsPages: Bool { nested.keys.contains { inLayers[$0] == nil } }
+
+    var layerPages: [(String, UInt64)] { nested.compactMap { name, child in inLayers[name] != nil && child.drawsRustPage ? child.hostedPage?.handle.map { (name, $0) } : nil } }
+
+    func prepareLayers(scale: Double, time: Double) {
+        nested = nested.filter { inLayers[$0.key] == nil }
+        for case let (element?, parts, _) in painter.layers.values {
+            for place in parts.compactMap(\.document) {
+                guard let child = inLayers[place.name] else { continue }
+                nested[place.name] = child
+                guard child.frameRoot !== frameRoot || child.frameNumber != frameNumber else { continue }
+                prepare(child, for: element)
+                (child.parent, child.hostElement) = (self, element)
+                let spot = window(element)
+                child.layoutOriginAtPaint = spot.apply(.zero)
+                child.placement = LayerPart.placement(place.frame, place.scale).then(spot).then(placement)
+                child.beginFrame(place.frame.size, scale: scale, time: time, rootScreen: frameRoot ?? self, number: frameNumber)
+                defer { child.drawing = false }
+                let reason = child.permitsRustDisplay ? child.updateHostedPage(child.size, scale: scale, time: time) : "protected surface"
+                child.rustPageTime = (time, clock.uptime())
+                child.drawsRustPage = reason.map(child.decline) ?? true
+            }
+        }
+    }
+
+    private func settleRustPage(_ handle: UInt64, _ size: CGSize, scale: Double, time: Double) {
+        (fallbackReason, drawsRustPage, rustPagePlace) = (nil, true, hearsPages ? nil : (handle, size, scale))
         if let hostedPage, hostedPage.sendMediaEvents() { redraw() }
         if let scenes, let hostedPage {
             _ = hostedPage.readMotion()
@@ -114,11 +148,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let synced = runtime.hasPagers && pageSwipes.isEmpty && hostedPage?.syncPagers(runtime) == true
         if synced { hostingView?.advanceScrolling() }
         if hostedPage?.isMoving == true || synced { redraw() }
-        if parent == nil, let tip = tooltip { painter.paint(tooltip: tip.text, at: tip.at, in: size, tip.palette, on: canvas) }
-        if nested.isEmpty, let pointer, cursorChecks.isDue(at: pointer, time: time, drawsAgainSoon: hostedPage?.isMoving == true || synced) { followCursor(pointer) }
+        if !hearsPages, let pointer, cursorChecks.isDue(at: pointer, time: time, drawsAgainSoon: hostedPage?.isMoving == true || synced) { followCursor(pointer) }
         drawnDue = clock.next
         if let due = [drawnDue, flights?.next].compactMap({ $0 }).min() { RenderWindows.current.wake(after: max(0, due - time)) }
-        return true
     }
 
     #if LOOM_NO_SWIFT_ENGINE
@@ -140,13 +172,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         syncEditor()
         if let page = hostedPage { checkSpelling(page) }
         physicsSimulation?.sync()
-        var children: [(String, UInt64)] = []
-        if embedded != nil || !inLayers.isEmpty || !nested.isEmpty {
-            (nestedBefore, nested) = (nested, [:])
+        var children = layerPages
+        if embedded != nil || !nested.isEmpty {
+            (nestedBefore, nested) = (nested, nested.filter { inLayers[$0.key] != nil })
             runtime.root.forEachInSubtree { item in
                 guard item.kind == .media else { return }
                 let name = Painter.source(item)
-                guard let child = inLayers[name] ?? embedded?(name), nested[name] == nil,
+                guard let child = embedded?(name), nested[name] == nil,
                       child.frameRoot !== frameRoot || child.frameNumber != frameNumber else { return }
                 prepare(child, for: item)
                 (child.parent, child.hostElement) = (self, item)
@@ -236,7 +268,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private var hearsSwiftPointer: Bool {
-        if !nested.isEmpty || hoveredChild != nil { return true }
+        if hearsPages || hoveredChild != nil { return true }
         if let cached = swiftPointerNeed, cached.runtime == ObjectIdentifier(runtime) { return cached.needs }
         let needs = document.uses(.scene3d) && runtime.hasHandler("hover3d") || document.nodes.contains { node in
             [.chartPreview, .chartLegend, .slider, .segments].contains(node.kind) ||

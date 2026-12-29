@@ -577,7 +577,7 @@ impl<'a> Batch<'a> {
             swap_media: Vec::new(),
             #[cfg(feature = "capture")]
             swapped_media: Vec::new(),
-            runtime: None,
+            runtime: list.content,
             list,
             effects,
             remaining: MAX_COMMANDS * 2,

@@ -744,7 +744,7 @@ pub(crate) struct DesktopPage {
     children: Vec<(String, u64, NativePage)>,
     empty: Vec<String>,
     empty_used: usize,
-    active_children: u64,
+    active_children: u128,
     used: usize,
     revisions: HostedRevisions,
     pub(super) presenter: Presenter,
@@ -920,7 +920,7 @@ impl DesktopPage {
     pub(crate) fn child(&mut self, name: &str, handle: u64) -> bool {
         if name.is_empty()
             || name.len() > 4096
-            || self.used + self.empty_used >= 64
+            || self.used + self.empty_used >= 128
             || self.empty[..self.empty_used]
                 .iter()
                 .any(|slot| slot == name)
@@ -940,6 +940,9 @@ impl DesktopPage {
             }
             self.empty_used += 1;
             return true;
+        }
+        if let Some(kept) = self.children[self.used..].iter().position(|c| c.0 == name && c.1 == handle) {
+            self.children[self.used..].swap(0, kept);
         }
         if self.used == self.children.len() {
             self.last = None;
@@ -1016,16 +1019,24 @@ impl DesktopPage {
             let snapshot = protection::snapshot(&snapshot, self.root.public.as_ref());
             let paint = PagePaint::new(snapshot.session);
             let mut slots = Vec::new();
-            let mut active = 0_u64;
+            let mut active = 0_u128;
             for entry in paint.presented_media(snapshot.layout, snapshot.display) {
                 let (layer, slot) = entry?;
                 if self.root.attached.contains(&snapshot.layout.identity(layer.element).0) { continue; }
+                let layers = snapshot.layout.host_layers(layer.element);
+                for page in layers.iter().flat_map(|parts| parts.iter().filter_map(|part| part.page)) {
+                    let shown = 1_u128.checked_shl(page.child).unwrap_or(0);
+                    if (page.child as usize) < self.used && active & shown == 0 {
+                        slots.push((page.instance(), page.child as usize));
+                        active |= shown;
+                    }
+                }
                 if let Some(index) = self.children.iter().position(|c| c.0 == slot.source) {
                     slots.push((layer.instance, index));
                     active |= 1 << index;
                 } else if layer.opacity > 0.
                     && !slot.source.is_empty()
-                    && snapshot.layout.host_layers(layer.element).is_none()
+                    && layers.is_none()
                     && self
                         .root
                         .slots
@@ -1042,7 +1053,7 @@ impl DesktopPage {
                 let mut hosts = Vec::with_capacity(slots.len());
                 let mut stamps = Vec::with_capacity(slots.len());
                 for &(instance, index) in &slots {
-                    let ordinal = (active & ((1_u64 << index) - 1)).count_ones() as usize;
+                    let ordinal = (active & ((1_u128 << index) - 1)).count_ones() as usize;
                     let (frame, stamp) = pages[ordinal];
                     hosts.push(HostedPage {
                         instance,
@@ -1266,7 +1277,7 @@ type ChildFrame<'a> = (loom_render::runtime::RuntimeFrame<'a>, Revision);
 fn borrow_children(
     children: &mut [(String, u64, NativePage)],
     empty: &[String],
-    active: u64,
+    active: u128,
     previous: &[ChildFrame<'_>],
     draw: &mut dyn FnMut(&[ChildFrame<'_>]) -> Result<(), Error>,
 ) -> Result<(), Error> {

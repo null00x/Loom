@@ -2,6 +2,7 @@ use super::SceneDrawing;
 use crate::{
     TableRange,
     list::{Command, DisplayList, Error, Gradient, MAX_COMMANDS, Path, Quad},
+    runtime::DisplayLayer,
 };
 
 fn moved(range: TableRange, by: usize) -> TableRange {
@@ -24,6 +25,7 @@ impl SceneDrawing {
             self.shadows.len(),
             self.stops.len(),
         ];
+        let content = self.content.layers.len();
         let paths = &mut self.paths;
         let [outlines, verbs, coordinates, dashes] = [
             paths.paths.len(),
@@ -49,10 +51,14 @@ impl SceneDrawing {
                     layer: at(layer, layers),
                     children,
                 },
+                Command::Layers(range) => Command::Layers(moved(range, content)),
                 _ => return Err(Error::Effect),
             })
         });
         let commands = commands.collect::<Result<_, _>>()?;
+        let ops = self.content.ops.len() as u32;
+        let pages = list.content.iter().flat_map(|content| &content.display.layers);
+        self.content.layers.extend(pages.map(|&layer| DisplayLayer { ops, ..layer }));
         self.quads.extend(list.quads.iter().map(|&quad| Quad {
             gradient: brush(quad.gradient),
             ..quad

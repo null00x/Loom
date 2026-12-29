@@ -1,11 +1,12 @@
 use super::{BoxShape, Command, Error, Frame, Kind, MAX_COMMANDS, Quad, Snapshot, Step, StepFills, packed};
 use crate::{
+    TableRange,
     geometry::Affine,
     list::{Layer, Picture},
     page_paint::PagePaint,
     runtime::DisplayLayer,
 };
-use loom_runtime::display::{HostLayer, Shell};
+use loom_runtime::display::{HostLayer, HostPage, Shell};
 
 fn clip(shape: BoxShape) -> Layer {
     if shape.radii == [0.; 4] {
@@ -43,7 +44,7 @@ impl StepFills {
                 drawing.open(&mut open, clip(shape));
             }
             for layer in layers {
-                drawing.host_layer(layer, [frame.x, frame.y], page.seconds);
+                drawing.host_layer(layer, [frame.x, frame.y], page.seconds, command.element);
             }
             drawing.close(&mut open, 0);
             budget = budget.checked_sub(drawing.commands.len()).ok_or(Error::Limit)?;
@@ -67,7 +68,7 @@ impl StepFills {
         }
     }
 
-    fn host_layer(&mut self, layer: &HostLayer, [x, y]: [f64; 2], time: f64) {
+    fn host_layer(&mut self, layer: &HostLayer, [x, y]: [f64; 2], time: f64, element: u32) {
         let moved = |frame: Frame| Frame { x: frame.x + x, y: frame.y + y, ..frame };
         let boxed = |shell: Shell| BoxShape {
             frame: moved(shell.frame),
@@ -105,19 +106,38 @@ impl StepFills {
             self.quads.push(quad);
             self.close(&mut open, kept);
         }
+        let leaving = layer.leaving.map(|picture| (picture.handle, opacity, None));
         let shown = layer.picture.map(|picture| (picture.handle, opacity * layer.arrival, layer.tint));
-        for (handle, opacity, tint) in layer.leaving.map(|picture| (picture.handle, opacity, None)).into_iter().chain(shown) {
-            self.commands.push(Command::Picture(self.pictures.len() as u32));
-            self.pictures.push(Picture {
-                handle,
-                time,
-                shape,
-                image: moved(layer.image),
-                tint: tint.map(|ink| packed(ink, 1.)),
-                opacity: opacity as f32,
-                grows: 1.,
-            });
+        for (picture, page) in [(leaving, layer.page), (shown, None)] {
+            if let Some((handle, opacity, tint)) = picture {
+                self.commands.push(Command::Picture(self.pictures.len() as u32));
+                self.pictures.push(Picture {
+                    handle,
+                    time,
+                    shape,
+                    image: moved(layer.image),
+                    tint: tint.map(|ink| packed(ink, 1.)),
+                    opacity: opacity as f32,
+                    grows: 1.,
+                });
+            }
+            if let Some(page) = page {
+                self.open(&mut open, clip(shape));
+                self.host_page(HostPage { frame: moved(page.frame), ..page }, opacity, element, &mut open);
+            }
         }
         self.close(&mut open, 0);
+    }
+
+    fn host_page(&mut self, page: HostPage, opacity: f64, element: u32, open: &mut Vec<usize>) {
+        let [across, down] = page.scale;
+        let mut frame = page.frame;
+        if page.scale != [1.; 2] {
+            self.open(open, Layer::Transform(Affine { a: across, d: down, tx: frame.x, ty: frame.y, ..Affine::IDENTITY }));
+            frame = Frame { x: 0., y: 0., ..frame };
+        }
+        let layers = &mut self.content.get_or_insert_default().layers;
+        self.commands.push(Command::Layers(TableRange { start: layers.len() as u32, count: 1 }));
+        layers.push(DisplayLayer { element, instance: page.instance(), frame, clip: frame, opacity, ops: 0 });
     }
 }

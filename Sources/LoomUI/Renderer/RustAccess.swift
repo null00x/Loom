@@ -31,12 +31,14 @@ extension Screen {
         let fields = Dictionary(owner.handles(inputs).map { ($0.id, $0.element) }, uniquingKeysWith: { first, _ in first })
         for case let .list(row) in reader.values() ?? [] {
             if row.count == 6 {
-                guard let name = row[0].asString, let child = nested[name], child.parent === self, child.isReadable(readsSensitive),
-                      let element = child.hostElement, !hostLeavesOut(element) else { continue }
+                guard let name = row[0].asString else { continue }
                 let frame = CGRect(x: row[2].asDouble ?? 0, y: row[3].asDouble ?? 0, width: row[4].asDouble ?? 0, height: row[5].asDouble ?? 0)
-                var inner = child.accessNodes(readsSensitive: readsSensitive, in: placement.bounds(frame), isEmbedded: true)
-                if row[1].isTruthy { for i in inner.indices where !inner[i].busy { inner[i].markBusy(spokenWord("Loading")) } }
-                nodes += inner
+                let children = nested[name].map { [$0] } ?? painter.layers.values.compactMap(\.element).filter { Painter.source($0) == name }.flatMap(documents(in:))
+                for child in children where child.parent === self && child.isReadable(readsSensitive) && child.hostElement.map(hostLeavesOut) == false {
+                    var inner = child.accessNodes(readsSensitive: readsSensitive, in: placement.bounds(frame), isEmbedded: true)
+                    if row[1].isTruthy { for i in inner.indices where !inner[i].busy { inner[i].markBusy(spokenWord("Loading")) } }
+                    nodes += inner
+                }
             } else if let node = rustNode(row, owner, page, input: row.first?.asInt.flatMap { fields[$0] }) { nodes.append(node) }
         }
         return nodes

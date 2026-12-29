@@ -7,6 +7,19 @@ pub struct HostPicture {
     pub stamp: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HostPage {
+    pub child: u32,
+    pub frame: Frame,
+    pub scale: [f64; 2],
+}
+
+impl HostPage {
+    pub fn instance(&self) -> u32 {
+        u32::MAX - self.child
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct HostLayer {
     pub picture: Option<HostPicture>,
@@ -21,6 +34,7 @@ pub struct HostLayer {
     pub turn: f64,
     pub blend: Option<(u32, bool)>,
     pub cuts: Vec<Shell>,
+    pub page: Option<HostPage>,
 }
 
 impl PageLayout {

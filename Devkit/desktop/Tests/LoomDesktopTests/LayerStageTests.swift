@@ -884,6 +884,44 @@ final class LayerStageTests: LayerWindowTestCase {
         }
     }
 
+    func testARustPageDrawsThePageALayerHolds() throws {
+        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
+        let document = try LoomCompiler.compile("state swapped = false\nHStack(spacing: 0) { Rect().fill(swapped ? \"#0000ff\" : \"#ff0000\").frame(width: 10, height: 10); Rect().fill(\"#0000ff\").frame(width: 10, height: 10) }")
+        let source = "ZStack(alignment: .topLeading) { Rect().fill(\"#00ff00\").frame(width: 40, height: 40).margin(leading: 80); Media(\"badge\").frame(width: 40, height: 40).margin(leading: 20, top: 20) }.fillWidth().fillHeight()"
+        let red: [UInt8] = [255, 0, 0], blue: [UInt8] = [0, 0, 255], green: [UInt8] = [0, 255, 0], white: [UInt8] = [255, 255, 255]
+        let cases: [(name: String, change: (LoomDocumentLayer) -> Void, expected: [[UInt8]])] = [
+            ("placed", { _ in }, [red, blue]),
+            ("faded", { $0.opacity = 0.2 }, [[255, 204, 204], [204, 204, 255]]),
+            ("smaller", { $0.setAffineTransform(LoomTransform(scaleX: 0.5, y: 0.5)) }, [white, blue]),
+            ("cut", { ($0.cornerRadius, $0.masksToBounds) = (5, true) }, [red, blue]),
+        ]
+        for (name, change, expected) in cases {
+            let hosts = (0 ..< 2).map { _ in LoomLayerHost(document: document, size: CGSize(width: 20, height: 10), trust: .app) }
+            let page = try page(source) { _ in
+                let film = LoomHostedArtwork()
+                for (index, host) in hosts.enumerated() {
+                    let layer = LoomDocumentLayer()
+                    (layer.frame, layer.host) = (CGRect(x: 10, y: 5 + 20 * CGFloat(index), width: 20, height: 10), host)
+                    change(layer)
+                    film.layer.addSublayer(layer)
+                }
+                return film
+            }
+            defer { page.removeFromSuperview() }
+            try show(page)
+            func colors() throws -> [[UInt8]] {
+                for _ in 0 ..< 3 { draw() }
+                let shot = try XCTUnwrap(TestPNG.decode(try captureData(size, 1) { $0 < 2 }))
+                return [(32, 30), (44, 30), (32, 50), (44, 50), (40, 40), (100, 10)].map { shot.rgb($0.0, $0.1) }.map { [UInt8($0.r), UInt8($0.g), UInt8($0.b)] }
+            }
+            XCTAssertEqual(try colors(), expected + expected + [white, green], name)
+            XCTAssertEqual((page.surface as? Screen)?.drawsRustPage, true, name)
+            guard name == "placed" else { continue }
+            hosts[1].runtime.set("swapped", .bool(true))
+            XCTAssertEqual(try colors(), expected + [blue, blue, white, green], "swapped")
+        }
+    }
+
     func testAMirroredRevealClipsAViewAndItsDocument() throws {
         let frames = LoomKeyframes(values: ["maskWidth": [40, 200], "maskHeight": [40, 160], "maskRadius": [20, 0]], duration: 1, repeatCount: 0, autoreverse: false, delay: 0, timing: .named("linear"))
         let points = [(190, 130), (210, 130), (181, 111), (150, 130), (145, 85), (105, 55)]
