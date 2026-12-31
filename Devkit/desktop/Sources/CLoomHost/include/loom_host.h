@@ -1130,7 +1130,8 @@ static inline bool loom_file_picture_copy(uint8_t *_Nonnull data, size_t length)
     return length > 0 && loom_file_picture_read((LoomFileBuffer){data, length});
 }
 size_t loom_file_type(const char *_Nonnull file_name, const char *_Nonnull data_folders);
-LoomFilePicture loom_file_icon(const char *_Nonnull icon_name, uint32_t pixels, const char *_Nonnull data_folders, const char *_Nonnull home);
+LoomFilePicture loom_file_icon(const char *_Nonnull file, bool is_extension, double width, double height,
+                               const char *_Nonnull data_folders, const char *_Nonnull home);
 size_t loom_device_model(void);
 bool loom_thumbnails_connect(void (*_Nonnull finished)(uint32_t id));
 bool loom_thumbnails_queue(uint32_t id, const char *_Nonnull uri, const char *_Nonnull type, const char *_Nonnull flavor);

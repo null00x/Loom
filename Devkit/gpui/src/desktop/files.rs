@@ -1,5 +1,6 @@
 use super::{
     file_types::FileTypes,
+    icon_names::IconNames,
     icon_theme::{Icon, IconTheme, icon_folders},
 };
 use png::{BitDepth, ColorType, Decoder, Limits, Transformations};
@@ -176,21 +177,59 @@ fn icon_theme() -> Option<String> {
     })
 }
 
-#[ffi_export]
-pub fn loom_file_type(file_name: char_p::Ref<'_>, data_folders: char_p::Ref<'_>) -> usize {
+fn types(data_folders: &str) -> &'static FileTypes {
     static TYPES: OnceLock<FileTypes> = OnceLock::new();
-    let types = TYPES.get_or_init(|| FileTypes::new(data_folders.to_str().split('\n')));
-    opened(types.kind(file_name.to_str()).unwrap_or_default().as_bytes().to_vec())
+    TYPES.get_or_init(|| FileTypes::new(data_folders.split('\n')))
+}
+
+fn icon_names(file: &str, is_extension: bool, types: &FileTypes, names: &IconNames) -> Vec<String> {
+    let extension = file.strip_prefix('.').unwrap_or(file);
+    let name = if file.is_empty() || is_extension && extension.is_empty() {
+        return vec!["unknown".into()];
+    } else if is_extension {
+        if extension.len() > 255 || extension.contains(['/', '\\']) {
+            return Vec::new();
+        }
+        &format!("file.{extension}")
+    } else if Path::new(file).is_dir() {
+        return vec!["folder".into(), "inode-directory".into()];
+    } else {
+        file.split('/').rfind(|part| !part.is_empty()).unwrap_or_default()
+    };
+    names.of(types.kind(name).unwrap_or_default())
+}
+
+fn icon(names: &[String], theme: &IconTheme, side: u32) -> Option<Picture> {
+    names.iter().find_map(|name| first_picture(&theme.icons(name), side))
+}
+
+fn icon_side(width: f64, height: f64) -> Option<u32> {
+    let limit = f64::from(SIDE_LIMIT);
+    (width > 0. && height > 0. && width <= limit && height <= limit).then(|| width.max(height).ceil() as u32)
 }
 
 #[ffi_export]
-pub fn loom_file_icon(icon_name: char_p::Ref<'_>, pixels: u32, data_folders: char_p::Ref<'_>, home: char_p::Ref<'_>) -> LoomFilePicture {
-    static THEME: OnceLock<IconTheme> = OnceLock::new();
-    let theme = THEME.get_or_init(|| {
-        let folders = icon_folders(data_folders.to_str().split('\n'), home.to_str());
-        IconTheme::new(icon_theme().as_deref(), &folders)
-    });
-    kept(first_picture(&theme.icons(icon_name.to_str()), pixels))
+pub fn loom_file_type(file_name: char_p::Ref<'_>, data_folders: char_p::Ref<'_>) -> usize {
+    opened(types(data_folders.to_str()).kind(file_name.to_str()).unwrap_or_default().as_bytes().to_vec())
+}
+
+#[ffi_export]
+pub fn loom_file_icon(
+    file: char_p::Ref<'_>,
+    is_extension: bool,
+    width: f64,
+    height: f64,
+    data_folders: char_p::Ref<'_>,
+    home: char_p::Ref<'_>,
+) -> LoomFilePicture {
+    static ICONS: OnceLock<(IconNames, IconTheme)> = OnceLock::new();
+    kept(icon_side(width, height).and_then(|side| {
+        let (names, theme) = ICONS.get_or_init(|| {
+            let folders = icon_folders(data_folders.to_str().split('\n'), home.to_str());
+            (IconNames::new(data_folders.to_str().split('\n')), IconTheme::new(icon_theme().as_deref(), &folders))
+        });
+        icon(&icon_names(file.to_str(), is_extension, types(data_folders.to_str()), names), theme, side)
+    }))
 }
 
 #[cfg(test)]
@@ -253,6 +292,60 @@ mod tests {
         assert_eq!(width(&icons[1..3], 32), None);
         assert_eq!(width(&[icon("drawn.svg", 1, 512), icon("dot.png", 1, 512)], 48), Some(48));
         assert_eq!(width(&[icon("dot.png", 1, 512), icon("drawn.svg", 1, 512)], 48), Some(1));
+    }
+
+    fn found(root: &TestFolder, file: &str, is_extension: bool) -> Vec<String> {
+        let folder = root.path("");
+        icon_names(file, is_extension, &FileTypes::new([folder.as_str()]), &IconNames::new([folder.as_str()]))
+    }
+
+    #[test]
+    fn a_file_and_its_extension_have_the_icon_of_the_same_type() {
+        let root = TestFolder::new();
+        root.write("mime/globs2", "60:Application/X-Compressed-Tar:*.tar.gz\n50:application/gzip:*.gz\n50:image/png:é\n");
+        root.write("mime/icons", "application/x-compressed-tar:archive\n");
+        for (file, is_extension) in [(".tar.gz", true), ("TAR.GZ", true), ("/missing/Отчёт #1.tar.gz", false), ("a.TAR.GZ", false)] {
+            assert_eq!(found(&root, file, is_extension)[..2], ["archive", "application-x-compressed-tar"], "{file}");
+        }
+        for file in ["/missing//é", "/missing//é/", "a//é"] {
+            assert_eq!(found(&root, file, false)[0], "image-png", "{file}");
+        }
+        assert_eq!(found(&root, "/missing/a.other", false), ["unknown"]);
+    }
+
+    #[test]
+    fn a_folder_an_empty_name_and_a_path_as_extension_have_no_type() {
+        let root = TestFolder::new();
+        root.write("mime/globs2", "50:image/png:*\n");
+        assert_eq!(found(&root, &root.path("mime"), false), ["folder", "inode-directory"]);
+        assert_eq!(found(&root, "", false), ["unknown"]);
+        for extension in ["", "."] {
+            assert_eq!(found(&root, extension, true), ["unknown"]);
+        }
+        for extension in ["../png", "x\\png", "png/\u{301}x", &"a".repeat(256)] {
+            assert_eq!(found(&root, extension, true), [""; 0]);
+        }
+        assert_eq!(found(&root, &"a".repeat(255), true)[0], "image-png");
+    }
+
+    #[test]
+    fn a_name_whose_pictures_are_broken_gives_way_to_the_next_one() {
+        let root = TestFolder::new();
+        root.write("image-png.png", "not a picture");
+        root.write("image-x-generic.svg", r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>"#);
+        let theme = IconTheme::new(None, &[root.path("")]);
+        let width = |names: &[&str]| icon(&names.iter().map(ToString::to_string).collect::<Vec<_>>(), &theme, 32).map(|picture| picture.width);
+        assert_eq!(width(&["missing", "image-png", "image-x-generic"]), Some(32));
+        assert_eq!(width(&["missing", "image-png"]), None);
+    }
+
+    #[test]
+    fn an_icon_has_one_to_1024_pixels() {
+        for side in [f64::NAN, f64::INFINITY, -1., 0., 1025.] {
+            assert_eq!((icon_side(side, 32.), icon_side(32., side)), (None, None));
+        }
+        assert_eq!(icon_side(32.1, 16.), Some(33));
+        assert_eq!(icon_side(0.5, 1024.), Some(1024));
     }
 
     #[test]

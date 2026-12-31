@@ -54,7 +54,7 @@ public final class LinuxPlatform: HostServices {
         self.pasteboard = pasteboard ?? clipboard.map { DesktopPasteboard(bus: $0, encodePNG: HostPasteboard.png, schedule: HostMainQueue.async) } ?? base.pasteboard
         workspace = portal.map { [base] in
             let events = session.map { DesktopSessionEvents(bus: $0, deliver: HostMainQueue.async) }
-            return PortalWorkspace(bus: $0, base: base.workspace, processShell: HostPrograms(), sessionEvents: events, deliver: HostMainQueue.async)
+            return PortalWorkspace(bus: $0, base: HostFiles(base: base.workspace, deliver: HostMainQueue.async), processShell: HostPrograms(), sessionEvents: events, deliver: HostMainQueue.async)
         } ?? base.workspace
         filePreviews = previewer.map { [workspace] in LinuxFilePreviews(bus: $0, workspace: workspace, deliver: HostMainQueue.async) } ?? base.filePreviews
         filePanels = filePanelsHost ?? (portal as? HostPortalBus).map { HostFilePanels.make(bus: $0) } ?? (portal as? PortalBus).map { PortalFilePanels(bus: $0, deliver: HostMainQueue.async) } ?? base.filePanels

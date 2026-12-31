@@ -4,7 +4,7 @@ import HostInput
 import PlatformLinux
 import PlatformServices
 
-final class HostFiles {
+final class HostFiles: DesktopWorkspace {
     private static let folders = dataFolders().joined(separator: "\n")
 
     static func dataFolders(_ environment: [String: String] = ProcessInfo.processInfo.environment, home: String = NSHomeDirectory()) -> [String] {
@@ -23,8 +23,12 @@ final class HostFiles {
         return type.isEmpty ? nil : String(decoding: type, as: UTF8.self)
     }
 
-    static func icon(named name: String, pixels: Int) -> PlatformImage? {
-        read(loom_file_icon(name, UInt32(clamping: pixels), folders, NSHomeDirectory()))?.image
+    override func iconImage(forFile path: String, pixelSize: CGSize) -> PlatformImage? { Self.icon(path, isExtension: false, pixelSize) }
+    override func iconImage(forFileExtension ext: String, pixelSize: CGSize) -> PlatformImage? { Self.icon(ext, isExtension: true, pixelSize) }
+
+    private static func icon(_ file: String, isExtension: Bool, _ size: CGSize) -> PlatformImage? {
+        guard !file.utf8.contains(0) else { return nil }
+        return read(loom_file_icon(file, isExtension, size.width, size.height, folders, NSHomeDirectory()))?.image
     }
 
     static func picture(at path: String, pixels: Int) -> LinuxThumbnailPicture? {
@@ -85,10 +89,8 @@ final class HostThumbnails {
     }
 }
 
-extension HostPortalBus: LinuxFileIconBus, LinuxThumbnailBus {
+extension HostPortalBus: LinuxThumbnailBus {
     public func mimeType(forFileName name: String) -> String? { HostFiles.mimeType(forFileName: name) }
-    public func icons(named name: String) -> [LinuxThemeIcon] { [LinuxThemeIcon(identifier: name, pixels: 1...Int.max)] }
-    public func loadIcon(_ icon: LinuxThemeIcon, pixels: Int) -> PlatformImage? { HostFiles.icon(named: icon.identifier, pixels: pixels) }
     public func decodeThumbnail(at path: String, maximumPixels: Int) -> LinuxThumbnailPicture? { HostFiles.picture(at: path, pixels: maximumPixels) }
     public func createThumbnail(_ request: LinuxThumbnailRequest, finished: @escaping () -> Void) -> PlatformObservation { HostThumbnails.create(request, finished: finished) }
 }
