@@ -1654,7 +1654,8 @@ pub fn loom_group_begin(x: f32, y: f32, w: f32, h: f32, clears: bool) -> bool {
         let bounds = rect(x, y, w, h);
         let Some(clip) = s.visible_clip(Some(bounds)).filter(|_| s.groups.len() < group::MAX_DEPTH) else { return false };
         s.replay.cut(&bounds, &clip);
-        let bounds = bounds.intersect(&s.inner_clip(clip));
+        let is_whole = !s.keeps_groups() && s.groups.is_empty() && !s.layers.is_open() && s.fits_whole(&bounds);
+        let bounds = if is_whole { bounds } else { bounds.intersect(&s.inner_clip(clip)) };
         s.clips.push(bounds);
         s.groups.push(OpenGroup { bounds, kept: 1, start: s.frame.items.len() });
         s.frame.items.push(Item { clip: bounds, shape: Shape::Group(Group::Keep { clears }, bounds), curve: CornerCurve::Circular });

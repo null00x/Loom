@@ -1,4 +1,4 @@
-use super::{Canvas, FLAT_AREA_PER_FRAME, Group, Held, Layer, MAX_TURNED_SIDE, STILL_AREA, TURNING_AREA, bitmap, blended, edges, projected, rounded, seen};
+use super::{Canvas, FLAT_AREA_PER_FRAME, Group, Held, Layer, MAX_SIDE, MAX_TURNED_SIDE, STILL_AREA, TURNING_AREA, bitmap, blended, boundless, edges, projected, rounded, seen};
 use crate::desktop::{
     media,
     stage::{Fill, Item, Shape, Stage, Stop, layer::{drawn, is_on_grid, touches, whole_pixels}, part::Part, rect},
@@ -9,6 +9,7 @@ use std::{mem::replace, ops::Range, sync::Arc};
 use tiny_skia::{FillRule, FilterQuality, Mask, Paint, PathBuilder, Pattern, Pixmap, Rect, SpreadMode, Transform};
 
 const MAX_PIECES: usize = 64;
+const WHOLE_AREA: f32 = MAX_SIDE * MAX_SIDE;
 
 pub(super) type RoundedArea = (Bounds<Pixels>, [f32; 4]);
 
@@ -136,17 +137,26 @@ pub(super) fn is_drawable(area: &Bounds<Pixels>, scale: f32) -> bool {
     w.max(h) <= MAX_TURNED_SIDE && w * h <= STILL_AREA
 }
 
+impl Stage {
+    pub(in crate::desktop::stage) fn fits_whole(&self, area: &Bounds<Pixels>) -> bool {
+        let pixels = output_size(area, self.scale).map(|side| side as usize).iter().product::<usize>();
+        is_drawable(area, self.scale) && pixels <= WHOLE_AREA as usize && self.layers.flat_pixels + pixels <= FLAT_AREA_PER_FRAME / 4
+    }
+}
+
 pub(in crate::desktop::stage) fn flatten(s: &mut Stage, start: usize, turn: Option<Placement>, clips: &[RoundedArea], opacity: f32) -> bool {
-    let Some(mut group) = s.frame.items.get(start..).and_then(|items| Group::gather(items, start, &s.frame.stops, &s.layers.drawn)) else { return false };
-    let (scale, Some(&clip)) = (s.scale, s.clips.last()) else { return false };
+    let (scale, Some(&clip), Some(items)) = (s.scale, s.clips.last(), s.frame.items.get(start..)) else { return false };
+    let gather = |area| Group::gather_within(area, items, start, &s.frame.stops, &s.layers.drawn);
+    let Some(mut group) = gather(&boundless()).or_else(|| gather(&clip).filter(|_| turn.is_none())) else { return false };
     let whole = match turn {
         Some(t) => t.area(edges(&if t.is_flat() { group.bounds } else { whole_pixels(group.bounds, scale).dilate(px(1. / scale)) })).unwrap_or(clip),
         None => group.bounds,
     };
     let whole = whole_pixels(whole, scale);
     s.replay.cut(&whole, &clip);
-    let place = whole.intersect(&whole_pixels(clip, scale));
-    if !place.is_empty() {
+    let shown = whole.intersect(&whole_pixels(clip, scale));
+    if !shown.is_empty() {
+        let mut place = if turn.is_none() && s.fits_whole(&whole) { whole } else { shown };
         group.bounds = match turn {
             Some(t) => {
                 let shown = if is_drawable(&group.bounds, scale) { Some(group.bounds) } else { seen(t.flat, &clip).filter(|_| t.is_flat()).map(|seen| group.bounds.intersect(&seen)) };
@@ -162,7 +172,12 @@ pub(in crate::desktop::stage) fn flatten(s: &mut Stage, start: usize, turn: Opti
         if !is_drawable(&place, scale) {
             return false;
         }
-        let Some(data) = picture(s, &mut group, place, turn, clips) else { return false };
+        let mut data = picture(s, &mut group, place, turn, clips);
+        if data.is_none() && place != shown {
+            (place, group.bounds) = (shown, shown);
+            data = picture(s, &mut group, place, turn, clips);
+        }
+        let Some(data) = data else { return false };
         s.drop_items(start);
         s.push(Some(place), Shape::Image(media::Draw { opacity, ..media::Draw::whole(place, data) }));
         return true;
@@ -240,7 +255,7 @@ pub(in crate::desktop::stage) fn split_fade(s: &mut Stage, start: usize) -> bool
         return false;
     }
     let Some([Item { shape: Shape::Group(_, whole), .. }, content @ .., _, mask, Item { shape: Shape::Group(Layer::Mask, _), .. }]) = s.frame.items.get(start..) else { return false };
-    let Some(full) = full_rows(mask, &s.frame.stops, scale) else { return false };
+    let Some(full) = full_rows(mask, &s.frame.stops, scale).map(|full| full.intersect(&clip)) else { return false };
     s.replay.cut(&whole_pixels(*whole, scale), &clip);
     let view = whole_pixels(whole.intersect(&clip), scale);
     let (mut pieces, mut tops): (Vec<(Bounds<Pixels>, Range<usize>)>, Vec<usize>) = Default::default();
@@ -272,7 +287,10 @@ pub(in crate::desktop::stage) fn split_fade(s: &mut Stage, start: usize) -> bool
             return false;
         }
     }
-    let tops: Vec<_> = tops.into_iter().rev().map(|top| (top, replace(&mut s.frame.items[top], Item::blank()))).collect();
+    let tops: Vec<_> = tops.into_iter().rev().map(|top| {
+        let item = replace(&mut s.frame.items[top], Item::blank());
+        (top, Item { clip: item.clip.intersect(&clip), ..item })
+    }).collect();
     let pictures: Option<Vec<_>> = pieces.into_iter().map(|(place, items)| {
         let items = if place.is_contained_within(&full) { items } else { start..s.frame.items.len() };
         let mut group = Group::gather_within(&place, &s.frame.items[items.clone()], items.start, &s.frame.stops, &s.layers.drawn).filter(|_| is_drawable(&place, scale))?;
