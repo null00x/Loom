@@ -19,7 +19,7 @@ pub(super) enum Draw {
     #[cfg(feature = "desktop")]
     Scene(SceneStep),
     #[cfg(feature = "desktop")]
-    Loop(crate::desktop::media::frame_pictures::ResidentLoop, crate::desktop::media::Draw),
+    Loop(crate::desktop::media::frame_pictures::ResidentLoop, crate::desktop::media::Draw, u32),
     #[cfg(feature = "desktop")]
     Quad(TimedQuad),
     #[cfg(feature = "desktop")]
@@ -241,24 +241,25 @@ impl Stage {
 
     pub(super) fn put_loop(&mut self, start: usize, texture: u32, cycle: crate::desktop::media::frame_pictures::ResidentLoop, wait: f64) -> bool {
         if !self.can_play() || !(0. ..=f64::INFINITY).contains(&wait) { return false; }
-        let Some(data) = crate::desktop::media::still(texture) else { return false };
+        let copies = crate::desktop::media::copies(texture);
         let mut slots = Vec::new();
         for (at, item) in self.frame.items.iter().enumerate().skip(start) {
             match &item.shape {
-                Shape::Row(row, _) if row.pictures.contains(&data.id) => return false,
-                Shape::Image(draw) if draw.data.id == data.id && !item.clip.is_empty() => {
+                Shape::Row(row, _) if copies.iter().any(|(_, copy)| row.pictures.contains(copy)) => return false,
+                Shape::Image(draw) if !item.clip.is_empty() => {
+                    let Some(&(tint, _)) = copies.iter().find(|(_, copy)| *copy == draw.data.id) else { continue };
                     if draw.opacity != 1. || layer::drawn(item).is_some_and(|area| self.layers.reads_item(at, &area))
                         || self.parts.drawn.iter().any(|part| part.items.contains(&at))
                     {
                         return false;
                     }
-                    slots.push((at, item.clip, draw.clone()));
+                    slots.push((at, item.clip, draw.clone(), tint));
                 }
                 _ => {}
             }
         }
         if slots.is_empty() || slots.len() > 1 && !cycle.shared() { return false; }
-        for (at, clip, draw) in slots {
+        for (at, clip, draw, tint) in slots {
             let mut wait = wait;
             if cycle.arrival.is_some() {
                 wait = 0.;
@@ -266,7 +267,7 @@ impl Stage {
                 if let Shape::Image(initial) = &mut self.frame.items[at].shape { initial.opacity *= 0.2; }
                 if !cycle.reduced { wait = 0.; }
             }
-            self.play_slot(at, clip, Draw::Loop(cycle, draw), wait);
+            self.play_slot(at, clip, Draw::Loop(cycle, draw, tint), wait);
         }
         if !cycle.restages { cycle.retain(); }
         true
@@ -296,8 +297,8 @@ impl Stage {
     }
 
     pub(super) fn holds_picture(&self, start: usize, texture: u32) -> bool {
-        let Some(picture) = crate::desktop::media::still(texture) else { return true };
-        self.frame.items.iter().skip(start).any(|item| item.shape.holds_picture(picture.id))
+        let copies = crate::desktop::media::copies(texture);
+        copies.is_empty() || self.frame.items.iter().skip(start).any(|item| copies.iter().any(|(_, copy)| item.shape.holds_picture(*copy)))
     }
 
     pub(super) fn put_scene(&mut self, start: usize, handle: u64, index: usize, texture: u32, time: f64, wait: f64) {
@@ -671,7 +672,7 @@ impl Part {
     pub(super) fn picture_area(&self, frame: &Frame) -> Option<Bounds<Pixels>> {
         let draw = match &self.draw {
             #[cfg(feature = "desktop")]
-            Draw::Loop(_, draw) => draw,
+            Draw::Loop(_, draw, _) => draw,
             Draw::Inline(..) => {
                 let Shape::Image(draw) = &frame.items.get(self.items.start)?.shape else { return None };
                 draw
@@ -754,7 +755,7 @@ impl Part {
             Draw::Arc(arc) => arc.reach(stage)?,
             Draw::Parked(_) => self.clip,
             #[cfg(feature = "desktop")]
-            Draw::Loop(_, draw) => draw.bounds.intersect(&draw.image),
+            Draw::Loop(_, draw, _) => draw.bounds.intersect(&draw.image),
             #[cfg(feature = "desktop")]
             Draw::Scene(step) => step.draw.bounds.intersect(&step.draw.image),
             #[cfg(feature = "desktop")]
@@ -925,7 +926,7 @@ impl Part {
                 step.wait(time)
             }),
             #[cfg(feature = "desktop")]
-            Draw::Loop(cycle, draw) => {
+            Draw::Loop(cycle, draw, tint) => {
                 let ready = cycle.outline.id == 0 || cycle.notified || cycle.arrival.is_some();
                 let sample = if cycle.restages {
                     cycle.arrival.map(|_| (0, f64::INFINITY))
@@ -933,7 +934,7 @@ impl Part {
                 cycle.notified = false;
                 let (id, mut wait) = sample.unwrap_or((0, -1.));
                 if id != 0 {
-                    if let Some(data) = crate::desktop::media::still(id) {
+                    if let Some(data) = crate::desktop::media::copy(id, *tint) {
                         super::image(crate::desktop::media::Draw { data, ..draw.clone() });
                     } else { wait = -1.; }
                 } else if (cycle.restages || cycle.outline.id == 0) && sample.is_some() {
@@ -1223,7 +1224,7 @@ impl Scene {
         let mut shared = false;
         let mut seen = std::collections::HashSet::new();
         for part in self.parts.iter_mut() {
-            let Draw::Loop(cycle, _) = &mut part.draw else { continue };
+            let Draw::Loop(cycle, ..) = &mut part.draw else { continue };
             if !watching.contains(&cycle.address()) { continue; }
             if !outline && (cycle.restages || cycle.reports && !delivered) { return None; }
             if !outline { cycle.notified = true; }
@@ -1615,6 +1616,32 @@ fn a_packed_row_accepts_one_picture_change_and_keeps_the_other_instances() {
     }
     assert!(original.parts.is_empty());
     assert_eq!(scene.parts.len(), 1);
+}
+
+#[test]
+fn a_loop_stays_with_the_page_while_a_packed_row_holds_a_copy_in_another_colour() {
+    use crate::desktop::media::{Draw, copy, frame_pictures::ResidentLoop, loom_image_derive, tests::{dummy_image, exclusive}};
+    let _guard = exclusive();
+    let id = loom_image_derive([255u8; 4].as_slice().into(), 1).id;
+    let clip = super::rect(0., 0., 360., 72.);
+    let item = |at: usize, data| Item {
+        shape: Shape::Image(Draw::whole(super::rect(at as f32 * 64., 8., 48., 48.), data)),
+        clip, curve: gpui::CornerCurve::Circular,
+    };
+    let (red, blue) = (0xff0000ff, 0x0000ffff);
+    for (held, shown) in [(red, 0), (0, red), (red, red), (blue, red)] {
+        for packed in [true, false] {
+            let mut stage = Stage { clips: vec![clip], is_painting: true, ..Stage::default() };
+            stage.frame.items.extend((0..3).map(|at| item(at, dummy_image(1, 1))));
+            stage.frame.items.push(item(3, if packed { copy(id, held).unwrap() } else { dummy_image(1, 1) }));
+            stage.retain_row(&mut super::replay::LoomStretch::default());
+            assert_eq!(stage.frame.items.len(), 1);
+            assert_eq!(stage.holds_picture(0, id), packed, "{held:x}");
+            stage.frame.items.push(item(4, copy(id, shown).unwrap()));
+            assert!(stage.holds_picture(1, id));
+            assert_eq!(stage.put_loop(0, id, ResidentLoop::new(0, 0, false), 1.), !packed, "{held:x}, {shown:x}");
+        }
+    }
 }
 
 #[test]

@@ -2871,11 +2871,16 @@ extern "C" fn draw_page(_: f32, _: f32, scale: f32, time: f64) {
 }
 
 fn scroll_page(page: u64, scale: f64, time: f64, distance: i64) {
+    let at = loom_bridge::with_page_snapshot(page, |s| s.session.instances().iter().position(|i| i.kind == loom_render::Kind::Scroll as u8)).flatten().unwrap();
+    advance_page(page, scale, time, 0, &[(at as i64, distance)]);
+}
+
+fn advance_page(page: u64, scale: f64, time: f64, flags: i64, scrolls: &[(i64, i64)]) {
     let list = |count: u32| [vec![6], count.to_le_bytes().to_vec()].concat();
     let int = |value: i64| [vec![3], value.to_le_bytes().to_vec()].concat();
     let numbers = [200., 100., time, scale, scale].map(|n: f64| [vec![4], n.to_le_bytes().to_vec()].concat()).concat();
-    let at = loom_bridge::with_page_snapshot(page, |s| s.session.instances().iter().position(|i| i.kind == loom_render::Kind::Scroll as u8)).flatten().unwrap();
-    let packet = [b"LPI1".to_vec(), list(4), list(8), numbers, int(0), vec![0], int(0), list(0), list(0), list(1), list(2), int(at as i64), int(distance)].concat();
+    let scrolls = [vec![list(scrolls.len() as u32)], scrolls.iter().map(|&(at, distance)| [list(2), int(at), int(distance)].concat()).collect()].concat().concat();
+    let packet = [b"LPI1".to_vec(), list(4), list(8), numbers, int(flags), vec![0], int(0), list(0), list(0), scrolls].concat();
     assert_eq!(loom_bridge::loom_page_advance(page, packet.as_ptr(), packet.len()).state, 0);
 }
 
@@ -3470,6 +3475,10 @@ fn play_hosted(list: &str, check: impl FnOnce(&mut Stand)) {
 }
 
 fn play_hosted_at(list: &str, frames: u32, rate: u32, check: impl FnOnce(&mut Stand)) {
+    play_hosted_with(list, || media::frame_pictures::answer_frames(frames, rate), check);
+}
+
+fn play_hosted_with(list: &str, answer: impl Fn(), check: impl FnOnce(&mut Stand)) {
     let _guard = exclusive();
     let pages = [r#"Media("list").frame(width: 200, height: 100)"#, list].map(|source| {
         use loom_compiler::{Options, Trust, libraries::Libraries};
@@ -3485,7 +3494,7 @@ fn play_hosted_at(list: &str, frames: u32, rate: u32, check: impl FnOnce(&mut St
     let mut stand = Stand::of(draw_hosted, 1.);
     for _ in 0..4 {
         stand.repaint();
-        media::frame_pictures::answer_frames(frames, rate);
+        answer();
     }
     check(&mut stand);
     drop(stand);
@@ -3930,6 +3939,108 @@ fn two_copies_of_one_emoji_share_the_picture_clock() {
         assert_eq!(before.chunks_exact(4).zip(after.chunks_exact(4)).filter(|(old, new)| old != new).count(), 2 * 16 * 16);
         assert_eq!(paints_in_a_second(stand, 13), (0, 10));
     });
+}
+
+fn answer_shapes() {
+    use media::frame_pictures::{loom_frames_deliver, loom_frames_opened, loom_frames_take_ask};
+    loop {
+        let mut key = [0u8; 16];
+        let ask = loom_frames_take_ask(key.as_mut_slice().into());
+        match ask.kind {
+            0 => return,
+            1 => loom_frames_opened(key[..ask.key_length as usize].into(), 16, 16, 4, 10, true),
+            2 => {
+                let pixels: Vec<u8> = (0..ask.count).flat_map(|at| {
+                    let shown = ((ask.first + at * ask.step) % 4 + 1) * ask.width * ask.height;
+                    (0..4 * ask.width * ask.height).step_by(4).flat_map(move |pixel| [if pixel < shown { 255 } else { 0 }; 4])
+                }).collect();
+                assert!(loom_frames_deliver(ask, ask.width * 4, pixels.as_slice().into()));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn check_coloured_loops(pictures: &str, colours: &[[u8; 4]], darkens: bool, stages: Option<u32>) {
+    let list = format!(r##"VStack(spacing: 0) {{ {pictures} }}.fillWidth().fillHeight().background("#101820")"##);
+    let ticks = [1, 10, 19, 28, 37, 46, 55, 64, 73];
+    let darken = |time| HOSTED.get().map(|page| advance_page(page, 1., time, 1, &[]));
+    let mut whole = Vec::new();
+    play_hosted_with(&list, answer_shapes, |stand| {
+        for tick in ticks {
+            let time = 10. + f64::from(tick) / 90.;
+            TEST_TIME.set(Some(time));
+            if darkens && tick == 37 { darken(time); }
+            stand.repaint();
+            whole.push(stand.pixels());
+        }
+    });
+    let shows = |frame: &[u8], colour: &[u8; 4]| frame.chunks_exact(4).any(|pixel| pixel == colour);
+    assert!(whole.windows(2).all(|pair| pair[0] != pair[1]));
+    assert!(colours.iter().all(|colour| shows(&whole[0], colour) != darkens && shows(&whole[8], colour)));
+    play_hosted_with(&list, answer_shapes, |stand| {
+        let start = stand.painted();
+        for tick in 1..=80 {
+            let time = 10. + f64::from(tick) / 90.;
+            if darkens && tick == 32 {
+                TEST_TIME.set(Some(time));
+                darken(time);
+                stand.repaint();
+            } else {
+                play_tick(stand, time);
+            }
+            if let Some(at) = ticks.iter().position(|&sampled| sampled == tick) {
+                assert!(whole[at] == stand.pixels(), "tick {tick}");
+            }
+        }
+        assert!(stages.is_none_or(|stages| stand.painted().0 - start.0 == stages), "{} stages", stand.painted().0 - start.0);
+    });
+}
+
+#[test]
+fn a_looping_one_colour_picture_does_not_stand_still() {
+    let list = r##"Media("frames:k:loop:tint").foreground("#00ff00").frame(width: 16, height: 16)"##;
+    play_hosted_with(list, answer_shapes, |stand| {
+        let shown: Vec<_> = (1..=80).map(|tick| {
+            play_tick(stand, 10. + f64::from(tick) / 90.);
+            stand.pixels()
+        }).collect();
+        assert_eq!(shown.windows(2).filter(|pair| pair[0] != pair[1]).count(), 8);
+    });
+}
+
+#[test]
+fn a_coloured_emoji_loop_turns_without_staging_the_page() {
+    check_coloured_loops(r##"Media("frames:k:loop:tint").foreground("#00ff00").frame(width: 16, height: 16)"##, &[[0, 255, 0, 255]], false, Some(0));
+}
+
+#[test]
+fn plain_and_coloured_copies_of_one_emoji_show_the_same_picture() {
+    check_coloured_loops(r##"
+        Media("frames:k:loop").frame(width: 16, height: 16)
+        Media("frames:k:loop:tint").foreground("#00ff00").frame(width: 16, height: 16)
+    "##, &[[255; 4], [0, 255, 0, 255]], false, None);
+}
+
+#[test]
+fn copies_of_one_emoji_in_two_colours_turn_together() {
+    check_coloured_loops(r##"
+        Media("frames:k:loop:tint").foreground("#ff00ff").frame(width: 16, height: 16)
+        Media("frames:k:loop:tint").foreground("#00ff00").frame(width: 16, height: 16)
+    "##, &[[255, 0, 255, 255], [0, 255, 0, 255]], false, Some(0));
+}
+
+#[test]
+fn a_coloured_still_copy_does_not_join_a_coloured_loop() {
+    check_coloured_loops(r##"
+        Media("frames:k:still:tint").foreground("#ff00ff").frame(width: 16, height: 16)
+        Media("frames:k:loop:tint").foreground("#00ff00").frame(width: 16, height: 16)
+    "##, &[[255, 0, 255, 255], [0, 255, 0, 255]], false, None);
+}
+
+#[test]
+fn a_new_colour_reaches_the_next_picture_of_a_playing_emoji() {
+    check_coloured_loops(r##"Media("frames:k:loop:tint").foreground("text").frame(width: 16, height: 16)"##, &[[255; 4]], true, Some(1));
 }
 
 #[test]

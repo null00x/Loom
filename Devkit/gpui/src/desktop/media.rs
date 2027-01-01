@@ -552,6 +552,35 @@ impl Media {
         }
     }
 
+    fn keep_coloured(&mut self, scene: &Scene) {
+        if self.derived_ticket == 0 { return; }
+        let held: Vec<_> = self.prepared.iter().filter(|(tint, image)| **tint != 0 && scene.holds_picture(image.id)).map(|(&tint, _)| tint).collect();
+        for tint in held {
+            self.painted.show();
+            self.idle = 0;
+            self.uses(tint);
+        }
+    }
+
+    fn copy(&mut self, tint: u32, retired: &mut Vec<Arc<RenderImage>>) -> Option<Arc<RenderImage>> {
+        self.painted.show();
+        self.idle = 0;
+        self.uses(tint);
+        if let Some(image) = self.prepared.get(&tint) {
+            return Some(image.clone());
+        }
+        let image = prepare(self.pixels.as_ref()?, tint)?;
+        if self.prepared.len() >= crate::budget::PREPARED_COPY_CAP {
+            let neutral = self.prepared.remove(&0);
+            retired.extend(self.prepared.drain().map(|(_, image)| image));
+            if let Some(neutral) = neutral {
+                self.prepared.insert(0, neutral);
+            }
+        }
+        self.prepared.insert(tint, image.clone());
+        Some(image)
+    }
+
     fn hold(&mut self, Decoded { pixels, reduced }: Decoded, still_images: &mut StillImages, retired: &mut Vec<Arc<RenderImage>>) {
         self.retire(retired);
         let pixels = if self.frames == 1 { still_images.intern(pixels) } else { pixels };
@@ -853,6 +882,20 @@ pub fn still(id: u32) -> Option<Arc<RenderImage>> {
     STORE.with_borrow(|s| prepare(s.items.get(id.wrapping_sub(1) as usize)?.pixels.as_ref()?, 0))
 }
 
+pub(super) fn copies(id: u32) -> Vec<(u32, ImageId)> {
+    STORE.with_borrow(|s| {
+        let media = s.items.get(id.wrapping_sub(1) as usize)?;
+        let plain = media.pixels.as_ref()?.image.id;
+        let coloured = media.prepared.iter().filter(|(tint, _)| **tint != 0).map(|(&tint, image)| (tint, image.id));
+        Some(std::iter::once((0, plain)).chain(coloured).collect())
+    }).unwrap_or_default()
+}
+
+pub(super) fn copy(id: u32, tint: u32) -> Option<Arc<RenderImage>> {
+    if tint == 0 { return still(id); }
+    STORE.with_borrow_mut(|s| s.items.get_mut(id.wrapping_sub(1) as usize)?.copy(tint, &mut s.retired))
+}
+
 pub fn retire(image: Arc<RenderImage>) {
     STORE.with_borrow_mut(|s| s.retired.push(image));
 }
@@ -1014,7 +1057,10 @@ fn remove_live_retirements(store: &Store, retired: &mut Vec<Arc<RenderImage>>) {
 
 pub fn keep(scene: &Scene) {
     pixels::keep(scene);
-    STORE.with_borrow_mut(|s| s.items.iter_mut().for_each(|media| media.keep_texture(scene)));
+    STORE.with_borrow_mut(|s| s.items.iter_mut().for_each(|media| {
+        media.keep_texture(scene);
+        media.keep_coloured(scene);
+    }));
 }
 
 pub fn sweep(cx: &mut App, window: &mut Window) {
@@ -1349,24 +1395,7 @@ pub(super) fn image_data(id: u32, time: f64, iw: f32, ih: f32, tint: u32, grows:
             media.larger = Some(media.larger.map_or(side, |larger| larger.max(side)));
             s.asked.push(index);
         }
-        media.painted.show();
-        media.idle = 0;
-        let tint = seen(tint);
-        media.uses(tint);
-        if let Some(image) = media.prepared.get(&tint) {
-            return Some(image.clone());
-        }
-        let pixels = media.pixels.as_ref()?;
-        let image = prepare(pixels, tint)?;
-        if media.prepared.len() >= crate::budget::PREPARED_COPY_CAP {
-            let neutral = media.prepared.remove(&0);
-            s.retired.extend(media.prepared.drain().map(|(_, image)| image));
-            if let Some(neutral) = neutral {
-                media.prepared.insert(0, neutral);
-            }
-        }
-        media.prepared.insert(tint, image.clone());
-        Some(image)
+        media.copy(seen(tint), &mut s.retired)
     })
 }
 
