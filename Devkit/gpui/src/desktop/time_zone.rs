@@ -22,11 +22,12 @@ static WATCHES: Mutex<Vec<RegistryWatch>> = Mutex::new(Vec::new());
 
 fn identifier(zone: Zone, now: Timestamp) -> String {
     let keeps_time = |name: &String| TimeZone::get(name).is_ok_and(|named| named.to_offset(now).seconds() == zone.minutes * 60);
+    let is_gmt = |name: &String| zone.minutes == 0 && name.starts_with("Etc/");
     let fixed = || match zone.minutes {
         0 => "GMT".to_owned(),
         minutes => format!("GMT{}{:02}{:02}", if minutes < 0 { '-' } else { '+' }, minutes.abs() / 60, minutes.abs() % 60),
     };
-    zone.name.filter(|name| !zone.ignores_daylight && keeps_time(name)).unwrap_or_else(fixed)
+    zone.name.filter(|name| !zone.ignores_daylight && !is_gmt(name) && keeps_time(name)).unwrap_or_else(fixed)
 }
 
 fn settled(changed: impl Fn() + Send + 'static) -> Sender<()> {
@@ -73,7 +74,8 @@ mod tests {
     fn a_name_is_kept_while_it_shows_the_clock_of_windows() {
         assert_eq!(found(Some("Europe/Berlin"), 60, false, WINTER), "Europe/Berlin");
         assert_eq!(found(Some("Europe/Berlin"), 120, false, SUMMER), "Europe/Berlin");
-        assert_eq!(found(Some("Etc/UTC"), 0, false, WINTER), "Etc/UTC");
+        assert_eq!(found(Some("Europe/London"), 0, false, WINTER), "Europe/London");
+        assert_eq!(found(Some("Etc/GMT+5"), -300, false, WINTER), "Etc/GMT+5");
     }
 
     #[test]
@@ -84,6 +86,13 @@ mod tests {
         assert_eq!(found(None, 0, false, WINTER), "GMT");
         assert_eq!(found(Some("Europe/Berlin"), 60, true, WINTER), "GMT+0100");
         assert_eq!(found(Some("Europe/Moscow"), 240, false, WINTER), "GMT+0400");
+    }
+
+    #[test]
+    fn every_other_name_of_gmt_becomes_gmt() {
+        for name in ["Etc/UTC", "Etc/UCT", "Etc/Zulu", "Etc/Universal", "Etc/Greenwich", "Etc/GMT"] {
+            assert_eq!(found(Some(name), 0, false, WINTER), "GMT", "{name}");
+        }
     }
 
     #[test]
