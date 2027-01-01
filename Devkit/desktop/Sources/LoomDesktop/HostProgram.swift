@@ -82,6 +82,8 @@ public final class LoomHostProgram {
         self.size = options.size ?? size
         #if os(Windows)
         SystemTimeZone.use()
+        #endif
+        #if os(Linux) || os(Windows)
         SystemTimeZone.follow()
         #endif
         Log.verbose = options.verbose

@@ -51,4 +51,31 @@ final class SystemTimeZoneTests: XCTestCase {
         XCTAssertEqual(screen.accessNodes().map(\.label), ["\(local.tm_hour)", clock])
     }
 }
+#elseif os(Linux)
+@testable import LoomDesktop
+import Foundation
+import XCTest
+
+final class SystemTimeZoneTests: XCTestCase {
+    func testTheNoticeComesAfterFoundationAndTheCLibraryReadTheNewZone() {
+        let given = ProcessInfo.processInfo.environment["TZ"]
+        defer {
+            if let given { setenv("TZ", given, 1) } else { unsetenv("TZ") }
+            NSTimeZone.resetSystemTimeZone()
+            tzset()
+        }
+        var heard: [String] = []
+        let observer = NotificationCenter.default.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil) { _ in
+            var moment = time_t(1_600_000_000), local = tm()
+            localtime_r(&moment, &local)
+            heard.append("\(TimeZone.current.identifier) \(local.tm_hour)")
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        for zone in ["Asia/Tokyo", "America/Phoenix"] {
+            setenv("TZ", zone, 1)
+            SystemTimeZone.refresh()
+        }
+        XCTAssertEqual(heard, ["Asia/Tokyo 21", "America/Phoenix 5"])
+    }
+}
 #endif

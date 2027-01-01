@@ -59,6 +59,8 @@ mod device_model;
 #[cfg(target_os = "linux")]
 mod file_types;
 #[cfg(target_os = "linux")]
+mod file_watch;
+#[cfg(target_os = "linux")]
 mod files;
 #[cfg(target_os = "linux")]
 mod icon_theme;
@@ -234,6 +236,8 @@ mod wheel_press;
 mod wm;
 #[cfg(target_os = "windows")]
 mod workspace;
+#[cfg(target_os = "linux")]
+mod zone_watch;
 
 #[cfg(feature = "capture")]
 pub fn surface_lifecycle() -> bool {

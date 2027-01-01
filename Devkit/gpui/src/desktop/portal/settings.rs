@@ -1,17 +1,11 @@
-use rustix::{
-    event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll},
-    fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags},
-    io::{Errno, write},
-};
+use crate::desktop::file_watch::FileWatch;
+use rustix::{event::Timespec, fs::inotify::WatchFlags};
 use safer_ffi::prelude::*;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     env, fs,
-    mem::MaybeUninit,
-    os::{fd::OwnedFd, unix::fs::MetadataExt},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
-    thread::{self, JoinHandle},
 };
 use zbus::{message::Message, zvariant::Value};
 
@@ -389,151 +383,9 @@ const WATCH_MASK: WatchFlags = WatchFlags::CREATE
     .union(WatchFlags::MOVE_SELF)
     .union(WatchFlags::ATTRIB);
 
-struct WatchSet {
-    fd: OwnedFd,
-    watches: HashMap<PathBuf, (i32, (u64, u64))>,
-}
-
-impl WatchSet {
-    fn new() -> Option<Self> {
-        let fd = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).ok()?;
-        Some(Self { fd, watches: HashMap::new() })
-    }
-
-    fn remove_path(&mut self, path: &Path) {
-        if let Some((wd, _)) = self.watches.remove(path)
-            && !self.watches.values().any(|(other, _)| *other == wd)
-        {
-            let _ = inotify::remove_watch(&self.fd, wd);
-        }
-    }
-
-    fn drop_descriptors(&mut self, gone: &HashSet<i32>, remove_kernel: &HashSet<i32>) {
-        self.watches.retain(|_, (wd, _)| !gone.contains(wd));
-        for wd in remove_kernel {
-            let _ = inotify::remove_watch(&self.fd, *wd);
-        }
-    }
-
-    fn follow(&mut self, files: &[PathBuf]) {
-        for file in files {
-            let Some(parent) = file.parent() else { continue };
-            loop {
-                let mut added_ancestor = None;
-                let mut previous: Option<&Path> = None;
-                for dir in parent.ancestors() {
-                    if dir.as_os_str().is_empty() {
-                        break;
-                    }
-                    let Ok(metadata) = fs::metadata(dir) else {
-                        self.remove_path(dir);
-                        previous = Some(dir);
-                        continue;
-                    };
-                    let identity = (metadata.dev(), metadata.ino());
-                    if self.watches.get(dir).map(|(_, old)| *old) != Some(identity) {
-                        self.remove_path(dir);
-                        if let Ok(wd) = inotify::add_watch(&self.fd, dir, WATCH_MASK) {
-                            self.watches.insert(dir.to_path_buf(), (wd, identity));
-                            if dir != parent {
-                                added_ancestor = previous;
-                            }
-                        }
-                    }
-                    if self.watches.contains_key(dir) {
-                        break;
-                    }
-                    previous = Some(dir);
-                }
-                if !added_ancestor.is_some_and(Path::exists) {
-                    break;
-                }
-            }
-        }
-    }
-
-    fn drain(&mut self) {
-        let mut buffer = [MaybeUninit::<u8>::uninit(); 4096];
-        let mut gone = HashSet::new();
-        let mut remove_kernel = HashSet::new();
-        let mut reader = inotify::Reader::new(&self.fd, &mut buffer);
-        loop {
-            match reader.next() {
-                Ok(event) => {
-                    let flags = event.events();
-                    if flags.intersects(ReadFlags::DELETE_SELF | ReadFlags::MOVE_SELF | ReadFlags::IGNORED) {
-                        gone.insert(event.wd());
-                        if flags.contains(ReadFlags::MOVE_SELF) && !flags.contains(ReadFlags::IGNORED) {
-                            remove_kernel.insert(event.wd());
-                        }
-                    }
-                }
-                Err(Errno::AGAIN) | Err(Errno::INTR) => break,
-                Err(_) => break,
-            }
-        }
-        if !gone.is_empty() {
-            self.drop_descriptors(&gone, &remove_kernel);
-        }
-    }
-}
-
-struct FileWatch {
-    stop: OwnedFd,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl FileWatch {
-    fn start(files: ThemeFiles, changed: Arc<dyn Fn() + Send + Sync>) -> Option<Self> {
-        let stop = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK).ok()?;
-        let stop_reader = stop.try_clone().ok()?;
-        let mut watch = WatchSet::new();
-        if let Some(set) = watch.as_mut() {
-            set.follow(&files.watched_files());
-        }
-        let thread = thread::Builder::new()
-            .name("loom-theme-watch".into())
-            .spawn(move || {
-                let fallback = Timespec { tv_sec: POLL_SECONDS, tv_nsec: 0 };
-                loop {
-                    let ready = if let Some(set) = watch.as_ref().filter(|set| !set.watches.is_empty()) {
-                        let mut fds = [PollFd::new(&stop_reader, PollFlags::IN), PollFd::new(&set.fd, PollFlags::IN)];
-                        match poll(&mut fds, None) {
-                            Err(Errno::INTR) => continue,
-                            Err(_) => break,
-                            Ok(_) if fds[0].revents().contains(PollFlags::IN) => break,
-                            Ok(_) => fds[1].revents().contains(PollFlags::IN),
-                        }
-                    } else {
-                        let mut fds = [PollFd::new(&stop_reader, PollFlags::IN)];
-                        match poll(&mut fds, Some(&fallback)) {
-                            Err(Errno::INTR) => continue,
-                            Err(_) => break,
-                            Ok(_) if fds[0].revents().contains(PollFlags::IN) => break,
-                            Ok(_) => true,
-                        }
-                    };
-                    if ready {
-                        if let Some(set) = watch.as_mut() {
-                            set.drain();
-                            set.follow(&files.watched_files());
-                        }
-                        changed();
-                    }
-                }
-            })
-            .ok()?;
-        Some(Self { stop, thread: Some(thread) })
-    }
-}
-
-impl Drop for FileWatch {
-    fn drop(&mut self) {
-        let _ = write(&self.stop, &1u64.to_ne_bytes());
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
+fn follow(files: ThemeFiles, changed: Arc<dyn Fn() + Send + Sync>) -> Option<FileWatch> {
+    let fallback = Timespec { tv_sec: POLL_SECONDS, tv_nsec: 0 };
+    FileWatch::start("loom-theme-watch", WATCH_MASK, Some(fallback), None, move || files.watched_files(), move || changed())
 }
 
 #[derive(Debug)]
@@ -642,7 +494,7 @@ pub fn watch(notify: impl Fn() + Send + Sync + 'static) {
         tracker.state.files.clone()
     };
     let Some(files) = files else { return };
-    let started = FileWatch::start(files, Arc::new(refresh_from_files));
+    let started = follow(files, Arc::new(refresh_from_files));
     if let Some(started) = started {
         let mut slot = tracker_lock();
         let tracker = slot.get_or_insert_with(Tracker::from_env);
@@ -732,6 +584,7 @@ mod tests {
             atomic::{AtomicUsize, Ordering},
             mpsc,
         },
+        thread,
         time::{Duration, Instant},
     };
     use zbus::zvariant::DynamicType;
@@ -1681,7 +1534,7 @@ mod tests {
         let state = Arc::new(Mutex::new(AppearanceState::new(Some(files.clone()))));
         let state_ref = Arc::clone(&state);
         let files_ref = files.clone();
-        let watch = FileWatch::start(
+        let watch = follow(
             files,
             Arc::new(move || {
                 let snapshot = files_ref.read();
